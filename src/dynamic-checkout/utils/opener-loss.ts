@@ -15,6 +15,12 @@ module ProcessOut {
    */
   export type TabClosedHandling = "cancel" | "opener_loss" | "confirm_close"
 
+  /**
+   * In-app browsers (webviews) decide themselves what `window.open` does and keep their own cookies, so the verdict
+   * there may not mean the same. Detected from the user agent; the patterns change with app versions.
+   */
+  export type InAppBrowser = "tiktok" | "instagram" | "facebook" | "webview" | "none"
+
   export type OpenerLossPageState = {
     hasFocus: boolean
     visibilityState: string
@@ -32,6 +38,14 @@ module ProcessOut {
   // forwarding to the merchant when the PSP tab lost its link to the checkout.
   const DYNAMIC_CHECKOUT_FLOW_QUERY = "po_flow=dynamic-checkout"
   const OPENER_LOSS_TELEMETRY_MESSAGE = "dynamic checkout opener loss verdict"
+
+  const TIKTOK_USER_AGENT = /BytedanceWebview|musical_ly|trill_|TikTok/i
+  const INSTAGRAM_USER_AGENT = /Instagram/i
+  const FACEBOOK_USER_AGENT = /FBAN|FBAV|FB_IAB/
+  // Android WebView adds "; wv)"; an iOS WKWebView has no "Safari/" token, unlike Safari and the other iOS browsers.
+  const ANDROID_WEBVIEW_USER_AGENT = /; wv\)/
+  const IOS_USER_AGENT = /iPhone|iPad|iPod/
+  const SAFARI_TOKEN = /Safari\//
 
   export class DynamicCheckoutOpenerLossUtils {
     static markRedirectUrl(url: string): string {
@@ -52,6 +66,25 @@ module ProcessOut {
         hasFocus: doc.hasFocus(),
         visibilityState: doc.visibilityState,
       }
+    }
+
+    static getInAppBrowser(userAgent: string): InAppBrowser {
+      if (TIKTOK_USER_AGENT.test(userAgent)) {
+        return "tiktok"
+      }
+      if (INSTAGRAM_USER_AGENT.test(userAgent)) {
+        return "instagram"
+      }
+      if (FACEBOOK_USER_AGENT.test(userAgent)) {
+        return "facebook"
+      }
+      if (
+        ANDROID_WEBVIEW_USER_AGENT.test(userAgent) ||
+        (IOS_USER_AGENT.test(userAgent) && !SAFARI_TOKEN.test(userAgent))
+      ) {
+        return "webview"
+      }
+      return "none"
     }
 
     /**
@@ -125,6 +158,7 @@ module ProcessOut {
       verdict: OpenerLossVerdict,
       state: OpenerLossPageState,
     ) {
+      const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : ""
       processOutInstance.telemetryClient.report(
         {
           host: window && window.location ? window.location.host : "",
@@ -142,7 +176,8 @@ module ProcessOut {
             ms_since_action_start: context.actionStartedAt
               ? Date.now() - context.actionStartedAt
               : null,
-            user_agent: typeof navigator !== "undefined" ? navigator.userAgent : "",
+            user_agent: userAgent,
+            in_app_browser: DynamicCheckoutOpenerLossUtils.getInAppBrowser(userAgent),
           },
         },
         "info",
