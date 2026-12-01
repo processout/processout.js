@@ -16,7 +16,7 @@ module ProcessOut {
     private loadedScripts: Map<string, boolean> = new Map();
     private loadingScripts: Map<string, Array<(error?: Error) => void>> = new Map();
 
-    private state: 'SUCCESS' | 'PENDING' | 'NEXT_STEP_REQUIRED' | 'REDIRECT' | 'VALIDATION_ERROR' | 'UNKNOWN'
+    private state: 'SUCCESS' | 'PENDING' | 'AUTHORIZATION_PENDING' | 'AUTHORIZED' | 'CUSTOMER_ACTIONS_COMPLETED' | 'NEXT_STEP_REQUIRED' | 'REDIRECT' | 'VALIDATION_ERROR' | 'UNKNOWN'
 
     constructor(container: Element) {
       this.hostElement = container;
@@ -49,7 +49,7 @@ module ProcessOut {
       let hasConfirmedPending = true;
 
       if (ContextImpl.context.confirmation.requiresAction) {
-        hasConfirmedPending = this.state === "PENDING"
+        hasConfirmedPending = isPendingState(this.state)
       }
 
       (request.bind(APIImpl) as APIRequest)({
@@ -69,16 +69,16 @@ module ProcessOut {
             return
           }
 
-          if (config.state === 'SUCCESS') {
+          if (config.state === 'SUCCESS' || config.state === 'AUTHORIZED' || config.state === 'CUSTOMER_ACTIONS_COMPLETED') {
             ContextImpl.context.page.render(APMViewSuccess, { elements, config })
           }
 
-          if (config.state === 'PENDING') {
-            // Only render on the transition INTO PENDING. Background polling responses
-            // (PENDING → PENDING) must not re-render — that would unmount the Pending view,
+          if (isPendingState(config.state)) {
+            // Only render on the transition INTO a pending state. Background polling responses
+            // (PENDING → PENDING, PENDING → AUTHORIZATION_PENDING) must not re-render — that would unmount the Pending view,
             // wiping displayed instructions/QR codes and resetting the countdown timer (see
             // Pending.ts componentWillUnmount removing pending.startTime).
-            if (previousState !== 'PENDING') {
+            if (!isPendingState(previousState)) {
               ContextImpl.context.page.render(APMViewPending, { elements, config })
             }
           }

@@ -9,9 +9,13 @@ module ProcessOut {
       on<K extends keyof APMEvents>(type: K, handler: EventHandler<APMEvents, K>): void;
       off<K extends keyof APMEvents>(type: K, handler: EventHandler<APMEvents, K>): void;
       initialise(): void
+      authorize(onDone: (result: APMFinalizationResult) => void, onError: (failure: APMFinalizationFailure) => void): void
+      capture(onDone: (result: APMFinalizationResult) => void, onError: (failure: APMFinalizationFailure) => void): void
     }
 
     export class APMImpl implements APM {
+      private readonly context: APMContext
+
       constructor(poClient: ProcessOut, logger: TelemetryClient, container: Container, options: APMOptions) {
         let containerEl = container
 
@@ -24,6 +28,8 @@ module ProcessOut {
         if (theme) {
           ThemeImpl.instance.update(theme)
         }
+
+        APIImpl.resetForNewInstance();
 
         ContextImpl.instance.initialise({
           allowCancelation: true,
@@ -77,6 +83,8 @@ module ProcessOut {
           page: new APMPageImpl(containerEl),
           poClient: poClient,
         })
+
+        this.context = ContextImpl.context
       }
 
       public initialise() {
@@ -89,6 +97,14 @@ module ProcessOut {
             ContextImpl.context.events.emit('failure', { failure: { code: 'processout-js.internal-error', message: err.message } })
           }
         })
+      }
+
+      public authorize(onDone: (result: APMFinalizationResult) => void, onError: (failure: APMFinalizationFailure) => void) {
+        APIImpl.finalize('AUTHORIZE', onDone, onError, this.context)
+      }
+
+      public capture(onDone: (result: APMFinalizationResult) => void, onError: (failure: APMFinalizationFailure) => void) {
+        APIImpl.finalize('CAPTURE', onDone, onError, this.context)
       }
 
       public cleanUp() {
