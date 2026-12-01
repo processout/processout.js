@@ -3,6 +3,7 @@ import { loadApplePay } from "../support/loadNamespace"
 
 class FakeApplePaySession {
   onvalidatemerchant: (event: { validationURL: string }) => void
+  onpaymentmethodselected?: (event: unknown) => void
   completeMerchantValidation = vi.fn()
   abort = vi.fn()
   begin = vi.fn()
@@ -129,6 +130,24 @@ describe("session handlers", () => {
       expect(session.abort).toHaveBeenCalledOnce()
     },
   )
+
+  it("calls onpaymentmethodselected when the user changes card on the sheet", () => {
+    const onPaymentMethodSelected = vi.fn()
+    const { session } = setup(merchantValidated, applePay => {
+      applePay.onpaymentmethodselected = onPaymentMethodSelected
+    })
+    const event = { paymentMethod: { type: "credit" } }
+
+    session.onpaymentmethodselected!(event)
+
+    expect(onPaymentMethodSelected).toHaveBeenCalledWith(event)
+  })
+
+  it("leaves the session's onpaymentmethodselected unset when no handler is given", () => {
+    const { session } = setup(merchantValidated)
+
+    expect(session.onpaymentmethodselected).toBeUndefined()
+  })
 
   it("still reports the error and aborts when onmerchantvalidationerror throws", () => {
     const { session, validateMerchant, onTokenizeError } = setup(merchantRejected, applePay => {
