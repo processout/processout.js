@@ -97,6 +97,10 @@ The configuration options have been restructured into nested objects:
 | *(new)* | `allowCancelation` | Whether user can cancel payment (default: true) |
 | *(new)* | `initialData` | Prefilled form data |
 | *(new)* | `theme` | Theme configuration |
+| *(new)* | `saveSource` | Authorization only. Save the payment method as a customer token on the first payment (requires `clientSecret`) |
+| *(new)* | `clientSecret` | Authorization only. The invoice's `client_secret`, sent on every request |
+
+The api creates the token only when the invoice has a customer. If `customerTokenId` (pay with token) is also given, the api ignores `saveSource`.
 
 ### 4. Update Theming
 
@@ -222,6 +226,8 @@ apm.on('pending-confirmed', () => {
 
 apm.on('success', (data) => {
   console.log('Payment successful, trigger:', data.trigger);
+  // Set only when saveSource created a customer token, may be absent
+  console.log('Saved customer token:', data.customerTokenId);
   apm.cleanUp(); // Important: clean up when done
 });
 
