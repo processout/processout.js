@@ -64,15 +64,29 @@ module ProcessOut {
       }
     }
 
+    private payload(trigger: 'user' | 'timeout') {
+      const config = this.props.config;
+      const token = config.customer_token;
+      const payload: APMEvents['success'] = {
+        trigger,
+      };
+
+      if (token && token.id) {
+        payload.customerTokenId = token.id;
+      }
+
+      return payload;
+    }
+
     handleDoneClick() {
-      ContextImpl.context.events.emit('success', { trigger: 'user' });
+      ContextImpl.context.events.emit('success', this.payload('user'));
     }
 
     render() {
       if (!this.timeoutSet && this.timeout > 0) {
         this.timeoutSet = true
         setTimeout(() => {
-          ContextImpl.context.events.emit('success', { trigger: 'timeout' });
+          ContextImpl.context.events.emit('success', this.payload('timeout'));
         }, this.timeout)
       }
 

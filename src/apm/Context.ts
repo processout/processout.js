@@ -4,6 +4,8 @@ module ProcessOut {
     customerId: string,
     customerTokenId: string
     invoiceId?: never
+    saveSource?: never
+    clientSecret?: never
   }
 
   export type AuthorizationFlowData = {
@@ -11,6 +13,10 @@ module ProcessOut {
     invoiceId: `iv_${string}`
     customerId?: never,
     customerTokenId?: string,
+    /** Save the payment method as a customer token on the first payment. Requires `clientSecret` and an invoice with a customer. */
+    saveSource?: boolean,
+    /** Invoice client secret, sent as `x-processout-client-secret` on every request. Required by the api when `saveSource` is true. */
+    clientSecret?: string,
   }
 
   export type FlowData = {

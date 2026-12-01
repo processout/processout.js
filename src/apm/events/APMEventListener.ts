@@ -48,6 +48,8 @@ module ProcessOut {
       // Event is sent after payment was confirmed to be completed. This is a final event
       "success": {
         trigger: 'user' | 'timeout' | 'immediate'
+        // Id of the customer token created when `saveSource` was requested. Absent otherwise
+        customerTokenId?: string
       }
       
       // Event is sent in case unretryable error occurs. This is a final event
