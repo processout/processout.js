@@ -19,6 +19,7 @@
       <option value="buy-and-tokenize">Buy &amp; Tokenize</option>
     </select>
     <input type="text" id="invoice-id" name="invoice_id" placeholder="Invoice ID" />
+    <input type="text" id="client-secret" name="client_secret" placeholder="Client secret" style="display: none" />
     <input type="text" id="customer-id" name="customer_id" placeholder="Customer ID" style="display: none" />
     <input type="text" id="customer-token-id" name="customer_token_id" placeholder="Customer Token ID" style="display: none" />
     <button type="submit">Initialise APM</button>
@@ -75,6 +76,7 @@
 
     const flowTypeEl = document.querySelector('#flow-type');
     const invoiceIdEl = document.querySelector('#invoice-id');
+    const clientSecretEl = document.querySelector('#client-secret');
     const customerIdEl = document.querySelector('#customer-id');
     const customerTokenIdEl = document.querySelector('#customer-token-id');
 
@@ -124,10 +126,12 @@
       const ft = flowTypeEl.value;
       invoiceIdEl.style.display =
         (ft === 'pay' || ft === 'pay-with-token' || ft === 'buy-and-tokenize') ? 'inline-block' : 'none';
+      clientSecretEl.style.display =
+        (ft === 'pay' || ft === 'pay-with-token' || ft === 'buy-and-tokenize') ? 'inline-block' : 'none';
       customerIdEl.style.display =
-        (ft === 'tokenize' || ft === 'buy-and-tokenize') ? 'inline-block' : 'none';
+        (ft === 'tokenize') ? 'inline-block' : 'none';
       customerTokenIdEl.style.display =
-        (ft === 'pay-with-token' || ft === 'tokenize' || ft === 'buy-and-tokenize') ? 'inline-block' : 'none';
+        (ft === 'pay-with-token' || ft === 'tokenize') ? 'inline-block' : 'none';
     }
 
     flowTypeEl.addEventListener('change', syncInputVisibility);
@@ -137,6 +141,7 @@
       e.preventDefault()
       const gatewayConfigurationId = gatewayEl.value.split(':')[0]
       const invoiceId = invoiceIdEl.value
+      const clientSecret = clientSecretEl.value
       const customerId = customerIdEl.value
       const customerTokenId = customerTokenIdEl.value
 
@@ -144,10 +149,15 @@
 
       const flowType = flowTypeEl.value;
       const needsInvoice     = flowType === 'pay' || flowType === 'pay-with-token' || flowType === 'buy-and-tokenize';
-      const needsCustomer    = flowType === 'tokenize' || flowType === 'buy-and-tokenize';
-      const needsCustomToken = flowType === 'pay-with-token' || flowType === 'tokenize' || flowType === 'buy-and-tokenize';
+      const needsCustomer    = flowType === 'tokenize';
+      const needsCustomToken = flowType === 'pay-with-token' || flowType === 'tokenize';
       const useAuth          = flowType !== 'tokenize';
       const useToken         = flowType === 'tokenize';
+
+      if (flowType === 'buy-and-tokenize' && !clientSecret) {
+        alert('Please enter the invoice client secret')
+        return
+      }
 
       if (needsInvoice) {
         if (!invoiceId) {
@@ -190,7 +200,9 @@
         apm = client.apm.authorization(el, {
           gatewayConfigurationId,
           invoiceId,
-          customerTokenId: customerTokenId || undefined,
+          customerTokenId: flowType === 'buy-and-tokenize' ? undefined : (customerTokenId || undefined),
+          saveSource: flowType === 'buy-and-tokenize',
+          clientSecret: clientSecret || undefined,
           confirmation: {
             requiresAction: true,
           },

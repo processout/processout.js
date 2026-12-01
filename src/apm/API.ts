@@ -115,6 +115,8 @@ module ProcessOut {
   export interface APISuccessBase extends APIResponseBase<FormFieldResult> {
     success: true,
     state: "SUCCESS" | 'NEXT_STEP_REQUIRED' | 'PENDING' | 'REDIRECT',
+    customer_token?: { id: string },
+    customer?: { id: string },
   }
 
   export interface APIRedirectBase extends APIResponseBase<FormFieldResult> {
@@ -313,16 +315,20 @@ module ProcessOut {
       const context = ContextImpl.context;
       const flow = context.flow;
       let source = undefined;
+      const body: Record<string, any> = {};
 
       if (flow === 'authorization') {
         source = context.customerTokenId;
       }
-      
 
-      return this.post({
-        gateway_configuration_id: context.gatewayConfigurationId,
-        source
-      }, {
+      body.gateway_configuration_id = context.gatewayConfigurationId;
+      body.source = source;
+
+      if (context.flow === 'authorization' && context.saveSource === true) {
+        body.save_source = true;
+      }
+
+      return this.post(body, {
         ...options,
         hasReturnedFirstPending: false,
       })
@@ -416,6 +422,8 @@ module ProcessOut {
           endpoint += `?source=${context.customerTokenId}`
         }
       }
+
+      const clientSecret = context.flow === 'authorization' ? context.clientSecret : undefined;
         
       ContextImpl.context.poClient.apiRequest(
         method,
@@ -548,7 +556,11 @@ module ProcessOut {
           
           if (apiResponse.state === 'SUCCESS' && !ContextImpl.context.success.enabled) {
             storage.remove('pending.startTime')
-            ContextImpl.context.events.emit('success', { trigger: 'immediate' });
+            const payload: ProcessOut.APMEvents['success'] = { trigger: 'immediate' };
+            if (apiResponse.customer_token && apiResponse.customer_token.id) {
+              payload.customerTokenId = apiResponse.customer_token.id;
+            }
+            ContextImpl.context.events.emit('success', payload);
             return;
           }
 
@@ -608,7 +620,9 @@ module ProcessOut {
           }
 
           internalOptions.onFailure && internalOptions.onFailure(networkErrorWithPaymentData);
-        }
+        },
+        0,
+        clientSecret ? { clientSecret } : undefined
       );
     }
 
@@ -662,6 +676,14 @@ module ProcessOut {
       if ('invoice' in response && 'payment_method' in response) {
         (result as any).invoice = response.invoice;
         (result as any).payment_method = response.payment_method;
+      }
+
+      if (response && response.customer_token) {
+        (result as any).customer_token = response.customer_token;
+      }
+
+      if (response && response.customer) {
+        (result as any).customer = response.customer;
       }
 
       return result

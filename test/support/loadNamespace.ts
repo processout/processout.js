@@ -269,3 +269,52 @@ export function loadActionHandler(): {
   run(moduleShim, moduleShim.exports, documentShim, windowShim, { userAgent: "" }, translatorShim)
   return { namespace: moduleShim.exports, createdElements }
 }
+
+/**
+ * Load the APM context, storage, API client and success view and return their `ProcessOut`
+ * namespace. `sessionStorage` and `window` are shimmed; the view's UI dependencies are stubbed
+ * (see below) because only its event payload logic is under test.
+ */
+export function loadApmApi(): Record<string, any> {
+  const js = [
+    compile("src/apm/Context.ts"),
+    `const { ContextImpl } = ProcessOut;`,
+    compile("src/apm/Storage.ts"),
+    `const { storage } = ProcessOut;`,
+    // Phone country names are irrelevant here; the real table lives in elements/phone.ts.
+    `const COUNTRY_DICT = {};`,
+    compile("src/apm/API.ts"),
+    // Minimal stand-ins for the view base class and UI helpers Success.ts uses at load/render time.
+    `const elements = { div: () => null };`,
+    `const css = () => "";`,
+    `const ThemeImpl = { instance: { get: () => "" } };`,
+    `class APMViewImpl { constructor(container, shadow, props) { this.props = props } }`,
+    `const Main = () => null, Button = () => null, Header = () => null, SubHeader = () => null;`,
+    `const StatusTick = () => null, renderElements = () => [], formatCurrency = () => "";`,
+    compile("src/apm/views/Success.ts"),
+  ].join("\n")
+
+  const store = new Map<string, string>()
+  const sessionStorageShim = {
+    getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  }
+  // Delegate to the globals at call time so vitest fake timers are honoured.
+  const windowShim = {
+    location: { host: "merchant.test" },
+    setTimeout: (...args: [any, any]) => setTimeout(...args),
+    clearTimeout: (id: any) => clearTimeout(id),
+  }
+
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "sessionStorage",
+    `${js}\nmodule.exports = ProcessOut;`,
+  )
+  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim)
+  return moduleShim.exports
+}
