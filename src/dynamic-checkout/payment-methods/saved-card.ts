@@ -41,6 +41,15 @@ module ProcessOut {
     }
 
     private handlePayment() {
+      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
+        payment_method_name: "card",
+        payment_method_display_name: this.paymentMethodDisplayName,
+        payment_method_type: this.paymentMethod.type,
+        invoice_id: this.paymentConfig.invoiceId,
+        return_url: this.paymentConfig.invoiceDetails.return_url || null,
+        customer_token_id: this.paymentMethod.card_customer_token.customer_token_id,
+      })
+
       this.setLoading(this.paymentConfig.locale)
 
       DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({

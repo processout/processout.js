@@ -4,6 +4,7 @@ module ProcessOut {
   export abstract class PaymentMethodButton {
     public element: HTMLElement
     protected processOutInstance: ProcessOut
+    private radioButton?: HTMLInputElement
 
     constructor(
       processOutInstance: ProcessOut,
@@ -136,9 +137,25 @@ module ProcessOut {
 
       if (!deleteMode) {
         HTMLElements.appendChildren(rightContentWrapper, [radioButton])
+        this.radioButton = radioButton as HTMLInputElement
       }
 
       return element
+    }
+
+    // The radio button only emits "change" when it becomes checked, so the handler runs once per
+    // selection (click or keyboard) and again on every switch back, but not on clicks inside the
+    // already expanded form
+    protected onPaymentMethodSelected(handler: () => void) {
+      if (!this.radioButton) {
+        return
+      }
+
+      this.radioButton.addEventListener("change", () => {
+        if (this.radioButton.checked) {
+          handler()
+        }
+      })
     }
 
     public appendChildren(children: HTMLElement) {

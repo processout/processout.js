@@ -106,7 +106,7 @@ module ProcessOut {
               buttonType: "plain",
               buttonRadius: 4,
               buttonSizeMode: "fill",
-              onClick: () => this.makePayment(invoiceData, getViewContainer),
+              onClick: () => this.handleButtonClick(invoiceData, getViewContainer),
             })
 
             buttonContainer.appendChild(button)
@@ -121,6 +121,19 @@ module ProcessOut {
             this.paymentConfig.invoiceDetails.return_url || null,
           ),
         )
+    }
+
+    private handleButtonClick(invoiceData: Invoice, getViewContainer: () => HTMLElement) {
+      // Dispatched before the payment sheet opens so merchants know the selected method upfront
+      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
+        payment_method_name: "google_pay",
+        payment_method_display_name: this.getGooglePayPaymentMethodName(invoiceData),
+        payment_method_type: "googlepay",
+        invoice_id: this.paymentConfig.invoiceId,
+        return_url: this.paymentConfig.invoiceDetails.return_url || null,
+      })
+
+      this.makePayment(invoiceData, getViewContainer)
     }
 
     private makePayment(invoiceData: Invoice, getViewContainer: () => HTMLElement) {
