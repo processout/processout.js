@@ -17,6 +17,8 @@ module ProcessOut {
       "processout_dynamic_checkout_apple_pay_authorized_post_process",
     DELETE_PAYMENT_METHOD: "processout_dynamic_checkout_delete_payment_method_success",
     DELETE_PAYMENT_METHOD_ERROR: "processout_dynamic_checkout_delete_payment_method_error",
+    // Fired whenever the buyer picks a payment method, before any form submission or wallet/APM popup
+    PAYMENT_METHOD_SELECTED: "processout_dynamic_checkout_payment_method_selected",
     PAYMENT_SUBMITTED: "processout_dynamic_checkout_payment_submitted",
     PAYMENT_PENDING: "processout_dynamic_checkout_payment_pending",
     // Tokenize-only checkouts verify a card instead of taking a payment, so they emit
@@ -47,6 +49,17 @@ module ProcessOut {
 
   interface DynamicCheckoutPaymentSuccessEventDetail extends DynamicCheckoutEventDetail {
     invoice_id: string
+    customer_token_id?: string
+  }
+
+  export interface DynamicCheckoutPaymentMethodSelectedEventDetail {
+    payment_method_name: string
+    payment_method_display_name: string
+    // Payment method type as returned by the API: card, card_customer_token, apm,
+    // apm_customer_token, googlepay or applepay
+    payment_method_type: string
+    invoice_id: string
+    return_url: string | null
     customer_token_id?: string
   }
 
@@ -270,6 +283,17 @@ module ProcessOut {
           payment_method_name: "google_pay",
           payment_method_display_name: paymentMethodDisplayName,
         },
+      )
+
+      return window.dispatchEvent(event)
+    }
+
+    static dispatchPaymentMethodSelectedEvent(
+      details: DynamicCheckoutPaymentMethodSelectedEventDetail,
+    ) {
+      const event = DynamicCheckoutEventsUtils.createEvent(
+        DYNAMIC_CHECKOUT_EVENTS.PAYMENT_METHOD_SELECTED,
+        details,
       )
 
       return window.dispatchEvent(event)

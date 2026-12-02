@@ -1,0 +1,325 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createFakeDocument, FakeDomElement } from "../support/fakeDom"
+import { CapturedEvent, loadDynamicCheckoutPaymentMethods } from "../support/loadNamespace"
+
+const PAYMENT_METHOD_SELECTED = "processout_dynamic_checkout_payment_method_selected"
+const PAYMENT_SUBMITTED = "processout_dynamic_checkout_payment_submitted"
+
+let ProcessOut: Record<string, any>
+let dispatchedEvents: CapturedEvent[]
+
+beforeEach(() => {
+  const loaded = loadDynamicCheckoutPaymentMethods(createFakeDocument())
+  ProcessOut = loaded.namespace
+  dispatchedEvents = loaded.dispatchedEvents
+})
+
+function createPaymentConfig() {
+  const paymentConfig = new ProcessOut.DynamicCheckoutPaymentConfig({
+    projectId: "proj_test",
+    invoiceId: "iv_test",
+  })
+
+  paymentConfig.setInvoiceDetails({ payment_methods: [], return_url: "https://merchant.test" })
+
+  return paymentConfig
+}
+
+function createProcessOutInstance() {
+  return {
+    endpoint: (_subdomain: string, path: string) => `https://js.processout.test${path}`,
+    makeCardPayment: vi.fn(),
+    handleAction: vi.fn(),
+    setupNativeApm: vi.fn(() => ({ setTheme: vi.fn(), mount: vi.fn() })),
+  }
+}
+
+function getEventTypes() {
+  return dispatchedEvents.map(event => event.type)
+}
+
+function getSelectedEvents() {
+  return dispatchedEvents.filter(event => event.type === PAYMENT_METHOD_SELECTED)
+}
+
+const logo = {
+  dark_url: { vector: "dark.svg", raster: "dark.png" },
+  light_url: { vector: "light.svg" },
+}
+
+const cardPaymentMethod = {
+  type: "card",
+  display: { name: "Card", logo },
+  card: {},
+}
+
+const redirectApmPaymentMethod = {
+  type: "apm",
+  display: { name: "PayPal", logo },
+  apm: { gateway_name: "paypal", redirect_url: "https://pay.test/paypal" },
+}
+
+const nativeApmPaymentMethod = {
+  type: "apm",
+  display: { name: "MB WAY", logo },
+  apm: { gateway_name: "mbway", gateway_configuration_id: "gway_conf_test" },
+}
+
+const savedCardPaymentMethod = {
+  type: "card_customer_token",
+  display: { name: "Visa •••• 4242", description: "Expires 12/30", logo },
+  card_customer_token: { customer_token_id: "tok_card", deleting_allowed: true },
+}
+
+const savedApmPaymentMethod = {
+  type: "apm_customer_token",
+  display: { name: "PayPal", description: "buyer@paypal.test", logo },
+  apm_customer_token: {
+    customer_token_id: "tok_apm",
+    gateway_name: "paypal",
+    gateway_logo: logo,
+    redirect_url: "https://pay.test/paypal-token",
+    deleting_allowed: true,
+  },
+}
+
+// Picks the radio button the way the browser does when the buyer clicks the label or uses the
+// arrow keys: it becomes checked and emits "change"
+function selectRadio(element: FakeDomElement, checked = true) {
+  const radio = element.querySelector(".dco-payment-method-button-radio-button")!
+  radio.checked = checked
+  radio.dispatchEvent({ type: "change" })
+}
+
+function createRegularPaymentMethods() {
+  // Their forms rely on the full SDK; the selection wiring lives in the constructor
+  const noopElement = () => new FakeDomElement("div")
+  ProcessOut.CardPaymentMethod.prototype.getChildrenElement = noopElement
+  ProcessOut.CardPaymentMethod.prototype.setupCardForm = () => {}
+  ProcessOut.ApmPaymentMethod.prototype.getChildrenElement = noopElement
+  ProcessOut.NativeApmPaymentMethod.prototype.getNativeApmWrapper = noopElement
+
+  const processOutInstance = createProcessOutInstance()
+  const paymentConfig = createPaymentConfig()
+  const args = [paymentConfig, {}, () => new FakeDomElement("div")]
+
+  return {
+    card: new ProcessOut.CardPaymentMethod(processOutInstance, cardPaymentMethod, ...args),
+    redirectApm: new ProcessOut.ApmPaymentMethod(
+      processOutInstance,
+      redirectApmPaymentMethod,
+      ...args,
+    ),
+    nativeApm: new ProcessOut.NativeApmPaymentMethod(
+      processOutInstance,
+      nativeApmPaymentMethod,
+      ...args,
+    ),
+  }
+}
+
+describe("DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent", () => {
+  it("dispatches payment_method_selected with the given details", () => {
+    ProcessOut.DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
+      payment_method_name: "card",
+      payment_method_display_name: "Visa •••• 4242",
+      payment_method_type: "card_customer_token",
+      invoice_id: "iv_test",
+      return_url: null,
+      customer_token_id: "tok_card",
+    })
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "card",
+      payment_method_display_name: "Visa •••• 4242",
+      payment_method_type: "card_customer_token",
+      invoice_id: "iv_test",
+      customer_token_id: "tok_card",
+    })
+  })
+})
+
+describe("regular payment methods", () => {
+  it("dispatches payment_method_selected for the card when its radio button gets checked", () => {
+    const { card } = createRegularPaymentMethods()
+
+    expect(dispatchedEvents).toHaveLength(0)
+
+    selectRadio(card.element)
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "card",
+      payment_method_display_name: "Card",
+      payment_method_type: "card",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+
+  it("dispatches payment_method_selected for a redirect APM with its gateway name", () => {
+    const { redirectApm } = createRegularPaymentMethods()
+
+    selectRadio(redirectApm.element)
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "paypal",
+      payment_method_display_name: "PayPal",
+      payment_method_type: "apm",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+
+  it("dispatches payment_method_selected for a native APM with its gateway name", () => {
+    const { nativeApm } = createRegularPaymentMethods()
+
+    selectRadio(nativeApm.element)
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "mbway",
+      payment_method_display_name: "MB WAY",
+      payment_method_type: "apm",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+
+  it("dispatches again every time the buyer switches payment method", () => {
+    const { card, redirectApm, nativeApm } = createRegularPaymentMethods()
+
+    selectRadio(card.element)
+    selectRadio(redirectApm.element)
+    selectRadio(nativeApm.element)
+    selectRadio(card.element)
+
+    expect(getSelectedEvents().map(event => event.detail.payment_method_name)).toEqual([
+      "card",
+      "paypal",
+      "mbway",
+      "card",
+    ])
+  })
+
+  it("does not dispatch when a radio button gets unchecked or the expanded form is clicked", () => {
+    const { card } = createRegularPaymentMethods()
+
+    selectRadio(card.element, false)
+    card.element.dispatchEvent({ type: "click" })
+
+    expect(dispatchedEvents).toHaveLength(0)
+  })
+})
+
+describe("saved payment methods", () => {
+  function createSavedPaymentMethods(deleteMode = false) {
+    const processOutInstance = createProcessOutInstance()
+    const args = [createPaymentConfig(), {}, () => new FakeDomElement("div"), deleteMode, () => {}]
+
+    return {
+      processOutInstance,
+      savedCard: new ProcessOut.SavedCardPaymentMethod(
+        processOutInstance,
+        savedCardPaymentMethod,
+        ...args,
+      ),
+      savedApm: new ProcessOut.SavedApmPaymentMethod(
+        processOutInstance,
+        savedApmPaymentMethod,
+        ...args,
+      ),
+    }
+  }
+
+  it("dispatches payment_method_selected for a saved card before submitting the payment", () => {
+    const { savedCard, processOutInstance } = createSavedPaymentMethods()
+
+    savedCard.element.dispatchEvent({ type: "click" })
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED, PAYMENT_SUBMITTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "card",
+      payment_method_display_name: "Visa •••• 4242",
+      payment_method_type: "card_customer_token",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+      customer_token_id: "tok_card",
+    })
+    expect(processOutInstance.makeCardPayment).toHaveBeenCalledOnce()
+  })
+
+  it("dispatches payment_method_selected for a saved APM before opening its redirect", () => {
+    const { savedApm, processOutInstance } = createSavedPaymentMethods()
+
+    savedApm.element.dispatchEvent({ type: "click" })
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED, PAYMENT_SUBMITTED])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "paypal",
+      payment_method_display_name: "PayPal",
+      payment_method_type: "apm_customer_token",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+      customer_token_id: "tok_apm",
+    })
+    expect(processOutInstance.handleAction).toHaveBeenCalledOnce()
+  })
+
+  it("does not dispatch from the saved payment methods manager (delete mode)", () => {
+    const { savedCard, savedApm } = createSavedPaymentMethods(true)
+
+    savedCard.element.dispatchEvent({ type: "click" })
+    savedApm.element.dispatchEvent({ type: "click" })
+
+    expect(dispatchedEvents).toHaveLength(0)
+  })
+})
+
+describe("express wallets", () => {
+  const invoiceData = {
+    id: "iv_test",
+    payment_methods: [
+      { type: "googlepay", display: { name: "GPay" } },
+      { type: "applepay", display: { name: "Apple Pay (CAT)" } },
+    ],
+  }
+
+  it("dispatches payment_method_selected for Google Pay before the payment sheet opens", () => {
+    const client = new ProcessOut.GooglePayClient(createProcessOutInstance(), createPaymentConfig())
+    client.makePayment = vi.fn(() => {
+      expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    })
+
+    client.handleButtonClick(invoiceData, () => ({}))
+
+    expect(client.makePayment).toHaveBeenCalledOnce()
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "google_pay",
+      payment_method_display_name: "GPay",
+      payment_method_type: "googlepay",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+
+  it("dispatches payment_method_selected for Apple Pay before the session is created", () => {
+    const client = new ProcessOut.ApplePayClient(createProcessOutInstance(), createPaymentConfig())
+    client.tokenizeApplePay = vi.fn(() => {
+      expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    })
+
+    client.handleButtonClick(invoiceData, () => ({}))
+
+    expect(client.tokenizeApplePay).toHaveBeenCalledOnce()
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "apple_pay",
+      payment_method_display_name: "Apple Pay (CAT)",
+      payment_method_type: "applepay",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+})
