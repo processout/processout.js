@@ -104,12 +104,20 @@ module ProcessOut {
     amount: string
   }
 
+  export type Redirect = {
+    hint: string,
+    url: string,
+    // Absent on older answers; treated as 'web'
+    type?: 'web' | 'deep_link' | (string & {}) | null,
+    // Not read by the widget: web entries are always false
+    confirmation_required?: boolean,
+    deep_link?: { android?: { package_names: string[] } },
+  }
+
   interface APIResponseBase<T extends FormFieldResponse | FormFieldResult> {
     elements?: APIElements<T>
-    redirect?: {
-      hint: string,
-      url: string,
-    }
+    redirect?: Redirect
+    alternative_redirects?: Redirect[]
   }
 
   export interface APISuccessBase extends APIResponseBase<FormFieldResult> {
@@ -124,10 +132,7 @@ module ProcessOut {
   export interface APIRedirectBase extends APIResponseBase<FormFieldResult> {
     success: true,
     state: 'REDIRECT',
-    redirect: {
-      hint: string,
-      url: string,
-    }
+    redirect: Redirect
   }
 
   export interface APIValidationBase extends APIResponseBase<FormFieldResult> {
@@ -237,6 +242,61 @@ module ProcessOut {
   let FINALIZE_GENERATION = 0
   /** True while an authorize/capture request is in flight. */
   let FINALIZING = false
+
+  // A non-array `alternative_redirects` counts as absent
+  const getAlternativeRedirects = (response: { alternative_redirects?: unknown }): Redirect[] => {
+    return response && Array.isArray(response.alternative_redirects) ? response.alternative_redirects : [];
+  }
+
+  const isHttpUrl = (url: unknown): boolean => typeof url === 'string' && /^https?:\/\//i.test(url);
+
+  /**
+   * The url of a deep link reaches window.open, so schemes that run script or expose local or in-page content
+   * are blocked. Every other scheme (app schemes, Universal Links over http(s)) is allowed.
+   */
+  const BLOCKED_SCHEMES = /^(javascript|data|vbscript|file|filesystem|blob|about):/i;
+
+  const isSafeDeepLinkUrl = (url: unknown): boolean => {
+    if (typeof url !== 'string') {
+      return false;
+    }
+    // Browsers strip leading C0 control characters and spaces (not other whitespace such as NBSP) before parsing the scheme
+    // eslint-disable-next-line no-control-regex
+    const trimmed = url.replace(/^[\u0000- ]+/, '');
+    return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !BLOCKED_SCHEMES.test(trimmed);
+  }
+
+  /**
+   * Picks the link the widget opens from `[redirect, ...alternative_redirects]`, skipping null entries.
+   * 1. The first web link: type 'web' or no type, with an http(s) URL.
+   * 2. Otherwise the first 'deep_link' whose URL has a scheme that is not blocked.
+   * 3. Otherwise undefined. Unknown types are never returned.
+   */
+  export const selectRedirect = (response: { redirect?: Redirect, alternative_redirects?: Redirect[] }): Redirect | undefined => {
+    const candidates: Redirect[] = [];
+    if (response && response.redirect) {
+      candidates.push(response.redirect);
+    }
+    getAlternativeRedirects(response).forEach(entry => candidates.push(entry));
+
+    const valid = candidates.filter(entry => entry && typeof entry === 'object');
+
+    for (let i = 0; i < valid.length; i++) {
+      const entry = valid[i];
+      if ((entry.type === 'web' || entry.type === undefined || entry.type === null) && isHttpUrl(entry.url)) {
+        return entry;
+      }
+    }
+
+    for (let i = 0; i < valid.length; i++) {
+      const entry = valid[i];
+      if (entry.type === 'deep_link' && isSafeDeepLinkUrl(entry.url)) {
+        return entry;
+      }
+    }
+
+    return undefined;
+  }
 
   // AUTHORIZATION_PENDING (provider is authorizing) is treated exactly like PENDING by the widget
   export const isPendingState = (state: string | undefined): boolean => {
@@ -717,12 +777,45 @@ module ProcessOut {
             return;
           }
 
-          if (apiResponse.state === 'NEXT_STEP_REQUIRED' && apiResponse.redirect) {
+          const redirectResponse = apiResponse as { redirect?: Redirect, alternative_redirects?: Redirect[] };
+          if (apiResponse.state === 'NEXT_STEP_REQUIRED' && (redirectResponse.redirect || getAlternativeRedirects(redirectResponse).length > 0)) {
+            const selectedRedirect = selectRedirect(redirectResponse);
+
+            if (!selectedRedirect) {
+              // Only the types are logged: the URLs carry tokens
+              const offered: string[] = [];
+              if (redirectResponse.redirect) {
+                offered.push(String(redirectResponse.redirect.type || 'unknown'));
+              }
+              getAlternativeRedirects(redirectResponse).forEach(entry => offered.push(String(entry && entry.type || 'unknown')));
+
+              ContextImpl.context.logger.error({
+                host: window && window.location && window.location.host || '',
+                fileName: 'API.ts',
+                lineNumber: 0,
+                message: `${method} ${endpoint} returned no supported redirect, offered types: ${offered.join(', ')}`,
+                category: 'APM - API'
+              });
+
+              const redirectError = {
+                success: false as const,
+                state: 'FAILURE' as const,
+                error: {
+                  code: 'processout-js.apm.redirect-not-supported',
+                  message: 'No supported redirect is available for this payment method',
+                },
+              };
+
+              internalOptions.onFailure && internalOptions.onFailure(this.addPaymentFields(redirectError, apiResponse));
+              return;
+            }
+
             internalOptions.onSuccess && internalOptions.onSuccess(this.transformResponse(
               {
                 ...apiResponse,
                 state: 'REDIRECT',
-              }
+                redirect: selectedRedirect,
+              } as AuthorizationNetworkSuccessResponse
             ));
             return
           }

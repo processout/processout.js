@@ -319,6 +319,16 @@ apm.on('success', (data) => {
 
 **Fix:** `success.autoDismissDuration` and `success.manualDismissDuration` are seconds, as documented. Previously the Success view dismissed after N milliseconds; behaviour now matches the docs.
 
+## Redirects
+
+The API returns the link it recommends in `redirect`. It can also return more links in `alternative_redirects`. The widget picks one link from `redirect` followed by `alternative_redirects`, in this order:
+
+1. The first web link: a link with `type: "web"` (or no type) and an `http(s)` URL.
+2. If there is no web link, the first link with `type: "deep_link"`. The widget does not open deep links whose URL has no scheme or uses one of these schemes: `javascript:`, `data:`, `vbscript:`, `file:`, `filesystem:`, `blob:`, `about:`. An `http(s)` URL with `type: "deep_link"` is allowed, so Universal Links and App Links work.
+3. If there is no usable link, the widget emits `failure` with `processout-js.apm.redirect-not-supported` and shows the error view.
+
+Links of any other type are ignored. A link with no type is used only when its URL is `http(s)`.
+
 ## Complete Migration Examples
 
 ### Example 1: Basic Authorization Flow

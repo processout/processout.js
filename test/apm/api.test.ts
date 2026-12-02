@@ -122,6 +122,227 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
+  describe("redirect selection", () => {
+    const web = { hint: "h", url: "https://psp.test/a", type: "web", confirmation_required: false }
+    const web2 = { hint: "h", url: "https://psp.test/b", type: "web" }
+    const deep = {
+      hint: "h",
+      url: "psp-app://pay?processout_token=foo",
+      type: "deep_link",
+      confirmation_required: true,
+      deep_link: { android: { package_names: ["com.psp-app"] } },
+    }
+
+    describe("selectRedirect", () => {
+      const ns0 = () => setup().ns
+      const deep2 = { hint: "h", url: "psp-app2://pay", type: "deep_link" }
+
+      it("prefers a web redirect over web alternatives", () => {
+        expect(ns0().selectRedirect({ redirect: web, alternative_redirects: [web2] })).toBe(web)
+      })
+
+      it("prefers a web alternative over a deep-link redirect", () => {
+        expect(ns0().selectRedirect({ redirect: deep, alternative_redirects: [deep2, web] })).toBe(web)
+      })
+
+      it("works with only a web redirect", () => {
+        expect(ns0().selectRedirect({ redirect: web })).toBe(web)
+      })
+
+      it("treats an untyped http(s) redirect as web even when alternatives exist", () => {
+        const legacy = { hint: "h", url: "https://psp.test/legacy" }
+        expect(ns0().selectRedirect({ redirect: legacy, alternative_redirects: [deep, web] })).toBe(legacy)
+      })
+
+      it("treats a null-typed http(s) redirect as web", () => {
+        const legacy = { hint: "h", url: "https://psp.test/legacy", type: null }
+        expect(ns0().selectRedirect({ redirect: legacy })).toBe(legacy)
+      })
+
+      it("does not treat an untyped non-http(s) redirect as web or deep link", () => {
+        const legacy = { hint: "h", url: "psp-app://pay" }
+        expect(ns0().selectRedirect({ redirect: legacy })).toBeUndefined()
+      })
+
+      it("accepts an uppercase http scheme", () => {
+        const upper = { hint: "h", url: "HTTPS://psp.test/a", type: "web" }
+        expect(ns0().selectRedirect({ alternative_redirects: [upper] })).toBe(upper)
+      })
+
+      it("rejects a web entry whose url is not http(s)", () => {
+        const bad = { hint: "h", url: "javascript:alert(1)", type: "web" }
+        expect(ns0().selectRedirect({ redirect: bad, alternative_redirects: [web] })).toBe(web)
+        expect(ns0().selectRedirect({ redirect: bad })).toBeUndefined()
+      })
+
+      it("falls back to a deep-link redirect when no web link exists", () => {
+        expect(ns0().selectRedirect({ redirect: deep, alternative_redirects: [] })).toBe(deep)
+      })
+
+      it("falls back to a deep link found only in the alternatives", () => {
+        expect(ns0().selectRedirect({ alternative_redirects: [deep] })).toBe(deep)
+      })
+
+      it("picks the first deep link in order", () => {
+        expect(ns0().selectRedirect({ redirect: deep, alternative_redirects: [deep2] })).toBe(deep)
+        expect(ns0().selectRedirect({ redirect: deep2, alternative_redirects: [deep] })).toBe(deep2)
+      })
+
+      it("allows an http(s) url with type deep_link (Universal Links)", () => {
+        const universal = { hint: "h", url: "https://psp.test/ul", type: "deep_link" }
+        expect(ns0().selectRedirect({ redirect: universal })).toBe(universal)
+      })
+
+      for (const url of [
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "\n\tjavascript:alert(1)",
+        "data:text/html,x",
+        "vbscript:msgbox(1)",
+        "file:///etc/passwd",
+        "filesystem:https://x/y",
+        "java\tscript:alert(1)",
+        "javascript\n:alert(1)",
+        "\u00a0psp-app://pay",
+        "blob:https://psp.test/id",
+        "about:blank",
+        "",
+        "no-scheme/path",
+        "//psp.test/path",
+      ]) {
+        it(`rejects the deep link url ${JSON.stringify(url)} and picks a later valid one`, () => {
+          const blocked = { hint: "h", url, type: "deep_link" }
+          expect(ns0().selectRedirect({ redirect: blocked })).toBeUndefined()
+          expect(ns0().selectRedirect({ redirect: blocked, alternative_redirects: [deep] })).toBe(deep)
+        })
+      }
+
+      it("trims leading control characters and spaces before reading the scheme", () => {
+        const padded = { hint: "h", url: "\n psp-app://pay", type: "deep_link" }
+        expect(ns0().selectRedirect({ redirect: padded })).toBe(padded)
+      })
+
+      it("never returns an unknown type", () => {
+        const qr = { hint: "h", url: "https://psp.test/qr", type: "qr" }
+        expect(ns0().selectRedirect({ redirect: qr, alternative_redirects: [qr] })).toBeUndefined()
+        expect(ns0().selectRedirect({ redirect: qr, alternative_redirects: [deep] })).toBe(deep)
+      })
+
+      it("skips null entries", () => {
+        expect(ns0().selectRedirect({ alternative_redirects: [null, web] } as any)).toBe(web)
+        expect(ns0().selectRedirect({ alternative_redirects: [null] } as any)).toBeUndefined()
+      })
+
+      it("ignores a non-array alternative_redirects", () => {
+        expect(ns0().selectRedirect({ redirect: deep, alternative_redirects: {} } as any)).toBe(deep)
+        expect(ns0().selectRedirect({ alternative_redirects: "x" } as any)).toBeUndefined()
+      })
+
+      it("returns undefined when nothing is offered", () => {
+        expect(ns0().selectRedirect({})).toBeUndefined()
+      })
+    })
+
+    describe("makeRequest", () => {
+      const nextStep = (extra: Record<string, any>) => ({ success: true, state: "NEXT_STEP_REQUIRED", ...extra })
+      const qr = { hint: "h", url: "https://psp.test/qr", type: "qr" }
+
+      it("normalises the selected web link into redirect and keeps the alternatives", () => {
+        const { ns } = setup({}, nextStep({ redirect: deep, alternative_redirects: [web] }))
+        const onSuccess = vi.fn()
+        ns.APIImpl.initialise({ onSuccess })
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        const result = onSuccess.mock.calls[0][0]
+        expect(result.state).toBe("REDIRECT")
+        expect(result.redirect.url).toBe("https://psp.test/a")
+        expect(result.alternative_redirects).toEqual([web])
+      })
+
+      it("treats an answer with only alternative_redirects as a redirect step", () => {
+        const { ns } = setup({}, nextStep({ alternative_redirects: [deep, web] }))
+        const onSuccess = vi.fn()
+        ns.APIImpl.initialise({ onSuccess })
+        expect(onSuccess.mock.calls[0][0].state).toBe("REDIRECT")
+        expect(onSuccess.mock.calls[0][0].redirect.url).toBe("https://psp.test/a")
+      })
+
+      it("succeeds with the deep link when only a deep link is offered", () => {
+        const { ns } = setup({}, nextStep({ redirect: deep }))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onSuccess, onFailure })
+        expect(onFailure).not.toHaveBeenCalled()
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        expect(onSuccess.mock.calls[0][0].state).toBe("REDIRECT")
+        expect(onSuccess.mock.calls[0][0].redirect.url).toBe(deep.url)
+      })
+
+      it("fails without rendering when no supported link is offered", () => {
+        const blocked = { hint: "h", url: "javascript:alert(1)?processout_token=foo", type: "deep_link" }
+        const { ns, apiRequest } = setup({}, nextStep({ redirect: blocked, alternative_redirects: [qr] }))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onSuccess, onFailure })
+        expect(onSuccess).not.toHaveBeenCalled()
+        expect(onFailure).toHaveBeenCalledTimes(1)
+        expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+        expect(onFailure.mock.calls[0][0].error.message).toBe("No supported redirect is available for this payment method")
+        const logger = ns.ContextImpl.context.logger
+        expect(logger.error).toHaveBeenCalledTimes(1)
+        const logged = JSON.stringify(logger.error.mock.calls[0][0])
+        expect(logged).not.toContain(blocked.url)
+        expect(logged).not.toContain("processout_token")
+        expect(logged).not.toContain(qr.url)
+        expect(logged).toContain("deep_link")
+        expect(logged).toContain("qr")
+        const calls = apiRequest.mock.calls.length
+        vi.advanceTimersByTime(60000)
+        expect(apiRequest.mock.calls.length).toBe(calls)
+      })
+
+      for (const bad of [{}, "x"]) {
+        it(`treats alternative_redirects ${JSON.stringify(bad)} as absent`, () => {
+          const { ns } = setup({}, nextStep({ redirect: deep, alternative_redirects: bad }))
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          expect(() => ns.APIImpl.initialise({ onSuccess, onFailure })).not.toThrow()
+          expect(onFailure).not.toHaveBeenCalled()
+          expect(onSuccess.mock.calls[0][0].redirect.url).toBe(deep.url)
+        })
+      }
+
+      it("fails the same way for an answer after sendFormData", () => {
+        const { ns } = setup({}, nextStep({ alternative_redirects: [qr] }))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.sendFormData({ field: "value" })({ onSuccess, onFailure })
+        expect(onSuccess).not.toHaveBeenCalled()
+        expect(onFailure).toHaveBeenCalledTimes(1)
+        expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+        expect(ns.ContextImpl.context.logger.error).toHaveBeenCalledTimes(1)
+      })
+
+      it("fails the same way for a polling answer", () => {
+        const { ns, apiRequest } = setup()
+        apiRequest
+          .mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+          .mockImplementation((_m, _e, _d, onSuccess) => onSuccess(nextStep({ alternative_redirects: [qr] })))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onSuccess, onFailure })
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(60000)
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        expect(onFailure).toHaveBeenCalledTimes(1)
+        expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+        expect(ns.ContextImpl.context.logger.error).toHaveBeenCalledTimes(1)
+        const calls = apiRequest.mock.calls.length
+        vi.advanceTimersByTime(60000)
+        expect(apiRequest.mock.calls.length).toBe(calls)
+      })
+    })
+  })
+
   describe("success", () => {
     it("emits customerTokenId on immediate success when a customer token is returned", () => {
       const { ns, emit } = setup(
@@ -307,6 +528,29 @@ describe("APM API buy and tokenize", () => {
       expect(render).toHaveBeenCalledTimes(1)
       expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
       expect(render.mock.calls[0][1].config.state).toBe("AUTHORIZATION_PENDING")
+    })
+  })
+
+  describe("page redirect failure", () => {
+    it("emits failure and renders the error view when no supported link is offered", () => {
+      const { ns, emit } = setup(
+        { page: { render: vi.fn() } },
+        {
+          success: true,
+          state: "NEXT_STEP_REQUIRED",
+          alternative_redirects: [{ hint: "h", url: "https://psp.test/qr?processout_token=foo", type: "qr" }],
+        },
+      )
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      page.render = vi.fn()
+      page.load((options: any) => ns.APIImpl.initialise(options))
+      expect(emit).toHaveBeenCalledTimes(1)
+      expect(emit.mock.calls[0][0]).toBe("failure")
+      expect(emit.mock.calls[0][1].failure.code).toBe("processout-js.apm.redirect-not-supported")
+      expect(page.render).toHaveBeenCalledTimes(1)
+      expect(page.render.mock.calls[0][0]).toBe(ns.APMViewError)
+      expect(ns.ContextImpl.context.page.render).not.toHaveBeenCalled()
     })
   })
 
