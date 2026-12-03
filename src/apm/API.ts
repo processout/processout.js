@@ -115,6 +115,8 @@ module ProcessOut {
   }
 
   interface APIResponseBase<T extends FormFieldResponse | FormFieldResult> {
+    // Identifies the step the payment is on; present on every apm-payment answer once the api sends it
+    action_id?: string
     elements?: APIElements<T>
     redirect?: Redirect
     alternative_redirects?: Redirect[]
@@ -200,6 +202,13 @@ module ProcessOut {
   export type APIOptions<D extends object, V extends object> = {
     initialTimestamp?: number,
     serviceRetries?: number
+    /**
+     * Internal: when set, called instead of onFailure when the request got no usable answer from the api (network
+     * error after retries, 5xx) or the api was busy (409). See APIImpl.pollRedirect.
+     */
+    onNetworkFailure?: () => void,
+    /** Internal: token of the redirect poll chain that issued the request, see APIImpl.pollRedirect. */
+    redirectPollToken?: number,
     hasConfirmedPending?: boolean,
     hasReturnedFirstPending?: boolean,
     onSuccess?: (data: D) => void,
@@ -233,6 +242,109 @@ module ProcessOut {
   let POLLING_CANCELLED = false // Add cancellation flag
   /** Bumped on each makeRequest and on cancelPolling so stale responses / timers cannot duplicate polls. */
   let POLLING_GENERATION = 0
+  /** Polls scheduled since the last reset, drives the backoff. */
+  let POLLING_ATTEMPT = 0
+  /** Run wrapper of the scheduled poll, so a page-visible reset can run it at once. */
+  let POLLING_NEXT: (() => void) | null = null
+  /** The page became visible while a redirect poll request was in flight: the next scheduled poll runs at once. */
+  let POLLING_RESET_PENDING = false
+  let VISIBILITY_LISTENER_INSTALLED = false
+  /** Token of the latest redirect poll chain (APIImpl.pollRedirect). */
+  let REDIRECT_POLL_TOKEN = 0
+  /** Token of the redirect poll chain that owns the pending timer / in-flight request, null when none does. */
+  let POLLING_OWNER: number | null = null
+  /** stop() of the latest redirect poll chain, so a new chain can end the previous one. */
+  let REDIRECT_POLL_STOP: (() => void) | null = null
+
+  /**
+   * Compares two redirect urls by origin and path only: the api may put a fresh token in the query or hash of every
+   * answer. Urls that do not parse (custom schemes) must match exactly.
+   */
+  const sameRedirectUrl = (a: string, b: string): boolean => {
+    try {
+      const first = new URL(a);
+      const second = new URL(b);
+      if (first.origin === 'null' || second.origin === 'null') {
+        // Opaque origin (custom scheme): the origin says nothing, so only an exact match counts
+        return a === b;
+      }
+      return first.origin === second.origin && first.pathname === second.pathname;
+    } catch (e) {
+      return a === b;
+    }
+  };
+
+  /**
+   * True while the payment is still on the redirect step the customer was sent from. With an actionId the answers
+   * carry the same action_id, otherwise the answer is a REDIRECT to the same url.
+   */
+  const isStillOnStep = (
+    baseline: { actionId?: string, redirectUrl: string },
+    data: AuthorizationSuccessResponse | TokenizationSuccessResponse,
+  ): boolean => {
+    if (baseline.actionId) {
+      return data.action_id === baseline.actionId;
+    }
+    return data.state === 'REDIRECT' && !!data.redirect && sameRedirectUrl(data.redirect.url, baseline.redirectUrl);
+  };
+
+  const POLLING_BASE_DELAY = 150;
+  const POLLING_FACTOR = 1.45;
+  const POLLING_MIN_DELAY = 3000;
+  const POLLING_MAX_DELAY = 90000;
+
+  /** Polling backoff shared with the mobile SDKs: 150ms * 1.45^attempt, clamped to [3s, 90s]. */
+  const pollingDelay = (attempt: number): number => {
+    const delay = POLLING_BASE_DELAY * Math.pow(POLLING_FACTOR, attempt);
+    return Math.min(POLLING_MAX_DELAY, Math.max(POLLING_MIN_DELAY, delay));
+  }
+
+  /**
+   * Schedules the next poll with backoff. When initialTimestamp is given the wait is shortened to the time
+   * left until confirmation.timeout (+1ms, so the next answer is past the deadline). The callback is skipped
+   * if polling was cancelled or a newer request started (gen is the generation of the scheduling request).
+   */
+  const schedulePoll = (callback: () => void, initialTimestamp?: number, gen: number = POLLING_GENERATION): void => {
+    if (POLLING_CANCELLED || gen !== POLLING_GENERATION) {
+      return;
+    }
+
+    let delay: number;
+    if (POLLING_RESET_PENDING) {
+      POLLING_RESET_PENDING = false;
+      POLLING_ATTEMPT = 0;
+      delay = 0;
+    } else {
+      delay = pollingDelay(POLLING_ATTEMPT++);
+    }
+    if (initialTimestamp) {
+      const remaining = ContextImpl.context.confirmation.timeout * 1000 - (Date.now() - initialTimestamp) + 1;
+      delay = Math.max(0, Math.min(delay, remaining));
+    }
+
+    if (POLLING_TIMEOUT_ID) {
+      window.clearTimeout(POLLING_TIMEOUT_ID);
+    }
+
+    const run = () => {
+      POLLING_TIMEOUT_ID = null;
+      POLLING_NEXT = null;
+      if (!POLLING_CANCELLED && gen === POLLING_GENERATION) {
+        callback();
+      }
+    };
+    POLLING_NEXT = run;
+    POLLING_TIMEOUT_ID = window.setTimeout(run, delay);
+
+    if (!VISIBILITY_LISTENER_INSTALLED && typeof document !== 'undefined') {
+      VISIBILITY_LISTENER_INSTALLED = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          APIImpl.resetPollingBackoff();
+        }
+      });
+    }
+  }
   /**
    * available_actions from the latest success-shaped api answer (makeRequest or finalize), bound to the invoice
    * it came from; error/validation answers leave it as is. Gates authorize()/capture().
@@ -408,6 +520,7 @@ module ProcessOut {
     public static initialise(options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) {
       LAST_AVAILABLE_ACTIONS = { invoiceId: undefined, actions: [] };
       FINALIZE_GENERATION++;
+      POLLING_ATTEMPT = 0;
 
       const context = ContextImpl.context;
       const flow = context.flow;
@@ -448,6 +561,7 @@ module ProcessOut {
     
     public static sendFormData<F extends Record<string, unknown> = Record<string, unknown>>(formData: F) {
       return (options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) => {
+        POLLING_ATTEMPT = 0;
         const context = ContextImpl.context;
         const data ={
           gateway_configuration_id: context.gatewayConfigurationId,
@@ -602,8 +716,13 @@ module ProcessOut {
       if (POLLING_TIMEOUT_ID) {
         window.clearTimeout(POLLING_TIMEOUT_ID);
         POLLING_TIMEOUT_ID = null;
+        POLLING_NEXT = null;
       }
       POLLING_CANCELLED = false;
+      POLLING_OWNER = internalOptions.redirectPollToken === undefined ? null : internalOptions.redirectPollToken;
+      if (internalOptions.redirectPollToken === undefined) {
+        POLLING_RESET_PENDING = false;
+      }
 
       if (INITIAL_MAX_RETRIES === 0) {
         INITIAL_MAX_RETRIES = internalOptions.serviceRetries;
@@ -623,13 +742,31 @@ module ProcessOut {
       }
 
       const clientSecret = context.flow === 'authorization' ? context.clientSecret : undefined;
-        
+
+      // Redirect poll only: no usable answer or api busy. Ends the request without onFailure, the chain retries later.
+      const reportNetworkFailure = () => {
+        INITIAL_MAX_RETRIES = 0;
+        if (POLLING_TIMEOUT_ID) {
+          window.clearTimeout(POLLING_TIMEOUT_ID);
+          POLLING_TIMEOUT_ID = null;
+          POLLING_NEXT = null;
+        }
+        internalOptions.onNetworkFailure();
+      };
+
       ContextImpl.context.poClient.apiRequest(
         method,
         endpoint,
         data,
-        (apiResponse: AuthorizationNetworkResponse | TokenizationNetworkResponse) => {
+        (apiResponse: AuthorizationNetworkResponse | TokenizationNetworkResponse, req?: { status?: number }) => {
           if (requestGen !== POLLING_GENERATION) {
+            return;
+          }
+
+          // apiRequest hands every completed http answer to this callback, whatever its status; only a request that
+          // is dead (no answer) reaches the error callback. 409 is the api lock being busy (PaymentSimultaneouslyProcessedError).
+          if (internalOptions.onNetworkFailure && req && (req.status === 409 || req.status > 500)) {
+            reportNetworkFailure();
             return;
           }
 
@@ -640,6 +777,7 @@ module ProcessOut {
             if (POLLING_TIMEOUT_ID) {
               window.clearTimeout(POLLING_TIMEOUT_ID);
               POLLING_TIMEOUT_ID = null;
+              POLLING_NEXT = null;
             }
             
             handleError(`${method} ${endpoint}`, apiResponse, internalOptions);
@@ -660,6 +798,7 @@ module ProcessOut {
             if (POLLING_TIMEOUT_ID) {
               window.clearTimeout(POLLING_TIMEOUT_ID);
               POLLING_TIMEOUT_ID = null;
+              POLLING_NEXT = null;
             }
 
             const result = this.transformResponse(apiResponse as any);
@@ -696,7 +835,13 @@ module ProcessOut {
           if (isPendingState(apiResponse.state)) {
             // Reset cancellation flag when we get a PENDING response - this is when we need to start/resume polling
             POLLING_CANCELLED = false;
-            
+
+            if (internalOptions.redirectPollToken !== undefined) {
+              // Redirect poll: the chain alone schedules the next poll and owns the timeout
+              internalOptions.onSuccess && internalOptions.onSuccess(this.transformResponse(apiResponse));
+              return;
+            }
+
             if (internalOptions.initialTimestamp) {
               const currentTimestamp = Date.now();
               const elapsedTime = currentTimestamp - internalOptions.initialTimestamp;
@@ -707,6 +852,7 @@ module ProcessOut {
                 if (POLLING_TIMEOUT_ID) {
                   window.clearTimeout(POLLING_TIMEOUT_ID);
                   POLLING_TIMEOUT_ID = null;
+                  POLLING_NEXT = null;
                 }
 
                 const timeoutError = {
@@ -734,6 +880,10 @@ module ProcessOut {
               }
               
               internalOptions.onSuccess && internalOptions.onSuccess(this.transformResponse(apiResponse));
+              if (requestGen !== POLLING_GENERATION) {
+                // The callback started a newer request, which owns the polling state now
+                return;
+              }
               if (ContextImpl.context.confirmation.requiresAction && !storage.get('pending.startTime')) {
                 INITIAL_MAX_RETRIES = 0;
                 return
@@ -741,26 +891,32 @@ module ProcessOut {
             }
 
             // Continue polling in background (only if not cancelled and this chain is still current)
-            if (!POLLING_CANCELLED) {
-              POLLING_TIMEOUT_ID = window.setTimeout(() => {
-                if (!POLLING_CANCELLED && requestGen === POLLING_GENERATION) {
-                  internalOptions.serviceRetries = INITIAL_MAX_RETRIES
-                  this.getCurrentStep(internalOptions);
-                }
-              }, TIMEOUT);
-            }
+            schedulePoll(() => {
+              internalOptions.serviceRetries = INITIAL_MAX_RETRIES
+              this.getCurrentStep(internalOptions);
+            }, internalOptions.initialTimestamp, requestGen);
             return;
           }
 
           INITIAL_MAX_RETRIES = 0;
-          
+          POLLING_ATTEMPT = 0;
+          if (internalOptions.redirectPollToken === undefined) {
+            POLLING_RESET_PENDING = false;
+          }
+
           // Clear polling timeout since we're done
           if (POLLING_TIMEOUT_ID) {
             window.clearTimeout(POLLING_TIMEOUT_ID);
             POLLING_TIMEOUT_ID = null;
+            POLLING_NEXT = null;
           }
           
           if (isCompletedState(apiResponse.state) && !ContextImpl.context.success.enabled) {
+            if (internalOptions.redirectPollToken !== undefined) {
+              // Redirect poll: report it so the caller reloads the step, and that reload emits success once.
+              internalOptions.onSuccess && internalOptions.onSuccess(this.transformResponse(apiResponse));
+              return;
+            }
             storage.remove('pending.startTime')
             const payload: ProcessOut.APMEvents['success'] = {
               trigger: 'immediate',
@@ -835,9 +991,15 @@ module ProcessOut {
                 return;
               }
               internalOptions.serviceRetries--;
-              this.makeRequest(method, pathOrOptions, data, internalOptions)
+              // Pass the options only through the 4th argument: spreading them from pathOrOptions would restore the original serviceRetries and retry forever
+              this.makeRequest(method, typeof pathOrOptions === 'string' ? pathOrOptions : '', data, internalOptions)
             }, TIMEOUT * ((INITIAL_MAX_RETRIES - internalOptions.serviceRetries) + 1));
             return
+          }
+
+          if (internalOptions.onNetworkFailure && (req.status === 0 || req.status === 409 || req.status > 500)) {
+            reportNetworkFailure();
+            return;
           }
 
           INITIAL_MAX_RETRIES = 0;
@@ -846,6 +1008,7 @@ module ProcessOut {
           if (POLLING_TIMEOUT_ID) {
             window.clearTimeout(POLLING_TIMEOUT_ID);
             POLLING_TIMEOUT_ID = null;
+            POLLING_NEXT = null;
           }
           
           const networkError = {
@@ -924,12 +1087,235 @@ module ProcessOut {
 
     public static cancelPolling(): void {
       POLLING_CANCELLED = true;
+      POLLING_RESET_PENDING = false;
       POLLING_GENERATION++;
       if (POLLING_TIMEOUT_ID) {
         window.clearTimeout(POLLING_TIMEOUT_ID);
         POLLING_TIMEOUT_ID = null;
+        POLLING_NEXT = null;
       }
       INITIAL_MAX_RETRIES = 0;
+      POLLING_ATTEMPT = 0;
+      POLLING_OWNER = null;
+    }
+
+    /**
+     * Polls the payment with the shared backoff while the customer is on the redirect step, to detect a payment that
+     * finished without the redirect tab posting back (deep link into an app, return through a third tab).
+     * baseline describes the step the customer is on: with an actionId the payment is still on it while the answers
+     * carry the same action_id, otherwise while the answer is a REDIRECT to the same url.
+     * onLeftRedirect is called once when the payment left that step, when an answer is a validation or api error
+     * (the caller reloads the step, which shows the real outcome). Network errors, 5xx and 409 (api busy) are retried
+     * at the next backoff step. Reaching confirmation.timeout ends the chain silently. Returns stop(), which only
+     * cancels this chain: a newer request (e.g. the reload) is left alone.
+     */
+    public static pollRedirect(baseline: { actionId?: string, redirectUrl: string }, onLeftRedirect: () => void): () => void {
+      if (REDIRECT_POLL_STOP) {
+        REDIRECT_POLL_STOP();
+      }
+
+      const token = ++REDIRECT_POLL_TOKEN;
+      let active = true;
+      POLLING_RESET_PENDING = false;
+      // The shared backoff counter is reset by every non-pending answer, so the chain keeps its own count.
+      let attempt = 0;
+      const startedAt = Date.now();
+
+      const timedOut = () => Date.now() - startedAt >= ContextImpl.context.confirmation.timeout * 1000;
+
+      // Ends the chain without reporting anything: the redirect tab's own postMessage path keeps working.
+      const end = () => {
+        active = false;
+        if (POLLING_OWNER === token) {
+          POLLING_OWNER = null;
+          POLLING_RESET_PENDING = false;
+        }
+      };
+
+      // Generation of the chain's own latest request / timer: stop() only bumps it while it is still current
+      // -1 until the chain sent a request: before that it has nothing in flight to invalidate
+      let ownGeneration = -1;
+
+      const stop = () => {
+        if (!active) {
+          return;
+        }
+        active = false;
+        if (POLLING_OWNER === token) {
+          if (POLLING_TIMEOUT_ID) {
+            window.clearTimeout(POLLING_TIMEOUT_ID);
+            POLLING_TIMEOUT_ID = null;
+          }
+          POLLING_NEXT = null;
+          // Invalidates an in-flight request or retry of this chain, unless a newer request took over
+          if (ownGeneration !== -1 && POLLING_GENERATION === ownGeneration) {
+            POLLING_GENERATION++;
+          }
+          INITIAL_MAX_RETRIES = 0;
+          POLLING_OWNER = null;
+          POLLING_RESET_PENDING = false;
+        }
+      };
+
+      const leave = () => {
+        if (!active) {
+          return;
+        }
+        active = false;
+        // Also kills the pending-poll continuation inside makeRequest when the answer was PENDING
+        APIImpl.cancelPolling();
+        onLeftRedirect();
+      };
+
+      const schedule = () => {
+        if (!active || POLLING_OWNER !== token) {
+          return;
+        }
+        if (timedOut()) {
+          end();
+          return;
+        }
+        POLLING_ATTEMPT = attempt;
+        schedulePoll(poll, startedAt);
+        attempt = POLLING_ATTEMPT;
+      };
+
+      const poll = () => {
+        if (!active) {
+          return;
+        }
+        if (timedOut()) {
+          end();
+          return;
+        }
+        // Takes over a backoff reset done by a visibilitychange
+        attempt = POLLING_ATTEMPT;
+        APIImpl.getCurrentStep({
+          // Retries of network errors are the chain's job, at the backoff pace
+          serviceRetries: 0,
+          redirectPollToken: token,
+          // Make sure a PENDING answer is reported to us even when the pending view was shown before
+          hasReturnedFirstPending: false,
+          onSuccess: (data) => {
+            if (!active) {
+              return;
+            }
+            if (isStillOnStep(baseline, data)) {
+              schedule();
+              return;
+            }
+            leave();
+          },
+          onError: () => leave(),
+          onFailure: () => leave(),
+          onNetworkFailure: () => schedule(),
+        });
+        ownGeneration = POLLING_GENERATION;
+      };
+
+      POLLING_CANCELLED = false;
+      POLLING_ATTEMPT = 0;
+      POLLING_OWNER = token;
+      REDIRECT_POLL_STOP = stop;
+      schedule();
+      return stop;
+    }
+
+    /**
+     * Polls the payment once, at once, to learn whether it left the redirect step (used when the redirect tab was
+     * closed). Calls exactly one callback: onLeft when the payment left the step or an answer is a validation or api
+     * error (the caller reloads the step, which shows the real outcome), onUnchanged when it is still on the step or
+     * the request failed on the network (status 0, 409, 5xx). Stops a running redirect poll chain first.
+     * Returns cancel(), which drops the answer and leaves a newer request alone.
+     */
+    public static checkRedirectOnce(
+      baseline: { actionId?: string, redirectUrl: string },
+      callbacks: { onLeft: () => void, onUnchanged: () => void },
+    ): () => void {
+      if (REDIRECT_POLL_STOP) {
+        REDIRECT_POLL_STOP();
+      }
+
+      const token = ++REDIRECT_POLL_TOKEN;
+      let active = true;
+      // Generation of this request: cancel() only bumps it while it is still current
+      let ownGeneration = -1;
+
+      const cancel = () => {
+        if (!active) {
+          return;
+        }
+        active = false;
+        if (POLLING_OWNER === token) {
+          if (POLLING_TIMEOUT_ID) {
+            window.clearTimeout(POLLING_TIMEOUT_ID);
+            POLLING_TIMEOUT_ID = null;
+          }
+          POLLING_NEXT = null;
+          // Invalidates the in-flight request, unless a newer one took over
+          if (ownGeneration !== -1 && POLLING_GENERATION === ownGeneration) {
+            POLLING_GENERATION++;
+          }
+          INITIAL_MAX_RETRIES = 0;
+          POLLING_OWNER = null;
+          POLLING_RESET_PENDING = false;
+        }
+      };
+
+      const finish = (left: boolean) => {
+        if (!active) {
+          return;
+        }
+        active = false;
+        if (left) {
+          // Also kills the pending-poll continuation inside makeRequest when the answer was PENDING
+          APIImpl.cancelPolling();
+          callbacks.onLeft();
+        } else {
+          if (POLLING_OWNER === token) {
+            POLLING_OWNER = null;
+            POLLING_RESET_PENDING = false;
+          }
+          callbacks.onUnchanged();
+        }
+      };
+
+      POLLING_CANCELLED = false;
+      POLLING_ATTEMPT = 0;
+      POLLING_OWNER = token;
+      REDIRECT_POLL_STOP = cancel;
+      APIImpl.getCurrentStep({
+        serviceRetries: 0,
+        redirectPollToken: token,
+        hasReturnedFirstPending: false,
+        onSuccess: (data) => finish(!isStillOnStep(baseline, data)),
+        onError: () => finish(true),
+        onFailure: () => finish(true),
+        onNetworkFailure: () => finish(false),
+      });
+      ownGeneration = POLLING_GENERATION;
+      return cancel;
+    }
+
+    /** Restarts the backoff and runs the scheduled poll at once (called when the page becomes visible). */
+    public static resetPollingBackoff(): void {
+      if (POLLING_CANCELLED) {
+        return;
+      }
+      if (!POLLING_TIMEOUT_ID || !POLLING_NEXT) {
+        // A redirect poll request is in flight: its next scheduled poll runs at once
+        if (POLLING_OWNER !== null) {
+          POLLING_RESET_PENDING = true;
+        }
+        return;
+      }
+
+      const next = POLLING_NEXT;
+      window.clearTimeout(POLLING_TIMEOUT_ID);
+      POLLING_TIMEOUT_ID = null;
+      POLLING_NEXT = null;
+      POLLING_ATTEMPT = 0;
+      next();
     }
 
     public static addPaymentFields = <T>(result: T, response: any): T => {

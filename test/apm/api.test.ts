@@ -21,6 +21,9 @@ function setup(overrides: Record<string, any> = {}, response: Response = { succe
   return { ns, emit, apiRequest }
 }
 
+// Mirrors the backoff shared with the mobile SDKs: 150ms * 1.45^attempt, clamped to [3s, 90s]
+const delayFor = (attempt: number): number => Math.min(90000, Math.max(3000, 150 * Math.pow(1.45, attempt)))
+
 const tokenizationFlow = {
   flow: "tokenization",
   invoiceId: undefined,
@@ -83,7 +86,7 @@ describe("APM API buy and tokenize", () => {
           onSuccess({ success: true, state: "PENDING" }),
         )
       ns.APIImpl.initialise({})
-      // Retry fires after TIMEOUT (1s); PENDING then keeps polling, so stop before the next poll
+      // Retry fires after 1s; PENDING then keeps polling (first poll after 3s), so stop before it
       vi.advanceTimersByTime(1000)
 
       expect(apiRequest).toHaveBeenCalledTimes(2)
@@ -410,7 +413,9 @@ describe("APM API buy and tokenize", () => {
       const onSuccess = vi.fn()
       ns.APIImpl.initialise({ onSuccess })
       expect(apiRequest).toHaveBeenCalledTimes(1)
-      vi.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1)
 
       expect(apiRequest).toHaveBeenCalledTimes(2)
       expect(onSuccess).toHaveBeenCalledTimes(2)
@@ -964,6 +969,929 @@ describe("APM API buy and tokenize", () => {
         code: "processout-js.network-issue",
         message: "Internal server error. Please contact support.",
       })
+    })
+  })
+
+  describe("polling backoff", () => {
+    // Advances through `count` scheduled polls, each after exactly its backoff delay
+    const advancePolls = (ns: Record<string, any>, count: number, from = 0) => {
+      for (let attempt = from; attempt < from + count; attempt++) {
+        vi.advanceTimersByTime(Math.ceil(delayFor(attempt)))
+      }
+    }
+
+    const fakeDocument = () => {
+      const listeners: Array<() => void> = []
+      const doc = {
+        visibilityState: "hidden",
+        addEventListener: vi.fn((_type: string, listener: () => void) => void listeners.push(listener)),
+        show() {
+          doc.visibilityState = "visible"
+          listeners.forEach(listener => listener())
+        },
+        hide() {
+          doc.visibilityState = "hidden"
+          listeners.forEach(listener => listener())
+        },
+      }
+      vi.stubGlobal("document", doc)
+      return doc
+    }
+
+    beforeEach(() => {
+      return () => void vi.unstubAllGlobals()
+    })
+
+    describe("backoff delays", () => {
+      // Advances to each timer exactly (the delay truncated to whole ms), so no error builds up
+      const advanceExactly = (count: number) => {
+        for (let attempt = 0; attempt < count; attempt++) {
+          vi.advanceTimersByTime(Math.floor(delayFor(attempt)))
+        }
+      }
+
+      it("starts at the 3s floor", () => {
+        const { ns, apiRequest } = setup()
+        ns.APIImpl.initialise({})
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(2)
+      })
+
+      it("follows 150ms * 1.45^attempt between the bounds", () => {
+        const { ns, apiRequest } = setup()
+        ns.APIImpl.initialise({})
+        advanceExactly(9)
+        expect(apiRequest).toHaveBeenCalledTimes(10)
+        // setTimeout fires after the delay truncated to whole ms
+        const wait = Math.floor(150 * Math.pow(1.45, 9))
+        vi.advanceTimersByTime(wait - 1)
+        expect(apiRequest).toHaveBeenCalledTimes(10)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(11)
+      })
+
+      it("caps at 90s", () => {
+        const { ns, apiRequest } = setup({ confirmation: { requiresAction: false, timeout: 100000 } })
+        ns.APIImpl.initialise({})
+        advanceExactly(25)
+        expect(apiRequest).toHaveBeenCalledTimes(26)
+        vi.advanceTimersByTime(89999)
+        expect(apiRequest).toHaveBeenCalledTimes(26)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(27)
+      })
+    })
+
+    it("polls no earlier than 3s after a pending answer", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({})
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it("waits longer between later polls", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({})
+      advancePolls(ns, 9)
+      expect(apiRequest).toHaveBeenCalledTimes(10)
+
+      const delay = delayFor(9)
+      expect(delay).toBeGreaterThan(3000)
+      vi.advanceTimersByTime(Math.floor(delay) - 1)
+      expect(apiRequest).toHaveBeenCalledTimes(10)
+      vi.advanceTimersByTime(2)
+      expect(apiRequest).toHaveBeenCalledTimes(11)
+    })
+
+    it("shortens the wait to the time left before confirmation.timeout and then fails", () => {
+      const { ns, apiRequest } = setup()
+      const onFailure = vi.fn()
+      // 2s left of the 900s timeout, less than the 3s floor
+      ns.APIImpl.initialise({ onFailure, initialTimestamp: Date.now() - 898 * 1000 })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(2000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(onFailure).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(onFailure).toHaveBeenCalledTimes(1)
+      expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.polling-reached")
+
+      vi.advanceTimersByTime(300000)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it("restarts at 3s once polling ended", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({})
+      advancePolls(ns, 10)
+      expect(apiRequest).toHaveBeenCalledTimes(11)
+
+      apiRequest.mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "SUCCESS" }))
+      advancePolls(ns, 1, 10)
+      expect(apiRequest).toHaveBeenCalledTimes(12)
+
+      ns.APIImpl.initialise({})
+      expect(apiRequest).toHaveBeenCalledTimes(13)
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(13)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(14)
+    })
+
+    it("restarts at 3s after cancelPolling", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({})
+      advancePolls(ns, 10)
+      expect(apiRequest).toHaveBeenCalledTimes(11)
+
+      ns.APIImpl.cancelPolling()
+      vi.advanceTimersByTime(300000)
+      expect(apiRequest).toHaveBeenCalledTimes(11)
+
+      ns.APIImpl.initialise({})
+      expect(apiRequest).toHaveBeenCalledTimes(12)
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(12)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(13)
+    })
+
+    describe("page visibility", () => {
+      it("polls at once when the page becomes visible and restarts at 3s", () => {
+        const doc = fakeDocument()
+        const { ns, apiRequest } = setup()
+        ns.APIImpl.initialise({})
+        advancePolls(ns, 10)
+        expect(apiRequest).toHaveBeenCalledTimes(11)
+
+        doc.show()
+        expect(apiRequest).toHaveBeenCalledTimes(12)
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(12)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(13)
+      })
+
+      it("installs a single listener", () => {
+        const doc = fakeDocument()
+        const { ns } = setup()
+        ns.APIImpl.initialise({})
+        advancePolls(ns, 3)
+        expect(doc.addEventListener).toHaveBeenCalledTimes(1)
+        expect(doc.addEventListener.mock.calls[0][0]).toBe("visibilitychange")
+      })
+
+      it("does nothing when the page becomes hidden", () => {
+        const doc = fakeDocument()
+        const { ns, apiRequest } = setup()
+        ns.APIImpl.initialise({})
+        doc.hide()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("does nothing when no poll is scheduled", () => {
+        const doc = fakeDocument()
+        const { ns, apiRequest } = setup({}, { success: true, state: "SUCCESS" })
+        ns.APIImpl.initialise({})
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        doc.show()
+        vi.advanceTimersByTime(60000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("does nothing after cancelPolling", () => {
+        const doc = fakeDocument()
+        const { ns, apiRequest } = setup()
+        ns.APIImpl.initialise({})
+        ns.APIImpl.cancelPolling()
+        doc.show()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe("network retries", () => {
+      it("stop after 5 retries when the options are passed to getCurrentStep", () => {
+        const { ns, apiRequest } = setup()
+        apiRequest.mockImplementation((_m, _e, _d, _onSuccess, onError) =>
+          onError({ status: 0 }, undefined, "processout-js.network-issue"),
+        )
+        const onFailure = vi.fn()
+        // serviceRetries in the options is what the old code restored on every retry
+        ns.APIImpl.getCurrentStep({ serviceRetries: 5, onFailure })
+        vi.advanceTimersByTime(120000)
+
+        expect(apiRequest).toHaveBeenCalledTimes(6)
+        expect(onFailure).toHaveBeenCalledTimes(1)
+        expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.network-issue")
+      })
+
+      it("stop after 5 retries when a background poll keeps failing", () => {
+        const { ns, apiRequest } = setup()
+        apiRequest
+          .mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+          .mockImplementation((_m, _e, _d, _onSuccess, onError) =>
+            onError({ status: 0 }, undefined, "processout-js.network-issue"),
+          )
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onFailure })
+        vi.advanceTimersByTime(120000)
+
+        expect(apiRequest).toHaveBeenCalledTimes(7)
+        expect(onFailure).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+
+  describe("redirect polling", () => {
+    beforeEach(() => {
+      return () => void vi.unstubAllGlobals()
+    })
+
+    const url = "https://pay.test/step"
+    const redirectAnswer = (extra: Record<string, any> = {}) => ({
+      success: true,
+      state: "NEXT_STEP_REQUIRED",
+      redirect: { hint: "", url },
+      ...extra,
+    })
+
+    const reply = (apiRequest: ReturnType<typeof setup>["apiRequest"], answer: Response, req?: Record<string, any>) =>
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(answer, req))
+
+    const failWith = (apiRequest: ReturnType<typeof setup>["apiRequest"], req: Record<string, any>) =>
+      apiRequest.mockImplementation((_m, _e, _d, _onSuccess, onError) => onError(req, undefined, "processout-js.x"))
+
+    // Starts a redirect poll chain; every poll is answered with `answer` until the test changes it
+    function start(
+      baseline: { actionId?: string, redirectUrl: string } = { actionId: "act_1", redirectUrl: url },
+      answer: Response = redirectAnswer({ action_id: "act_1" }),
+      overrides: Record<string, any> = {},
+    ) {
+      const { ns, emit, apiRequest } = setup(overrides, answer)
+      apiRequest.mockClear()
+      const onLeft = vi.fn()
+      const stop = ns.APIImpl.pollRedirect(baseline, onLeft)
+      return { ns, emit, apiRequest, onLeft, stop }
+    }
+
+    // Advances through `count` polls, each after exactly its backoff delay
+    const advancePolls = (ns: Record<string, any>, count: number, from = 0) => {
+      for (let attempt = from; attempt < from + count; attempt++) {
+        vi.advanceTimersByTime(Math.ceil(delayFor(attempt)))
+      }
+    }
+
+    it("first poll runs at 3000ms, not before, and posts like getCurrentStep", () => {
+      const { apiRequest } = start()
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(0)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      const [method, endpoint, body] = apiRequest.mock.calls[0]
+      expect(method).toBe("POST")
+      expect(endpoint).toBe("invoices/iv_test/apm-payment")
+      expect(body).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined })
+    })
+
+    it("later polls follow the backoff", () => {
+      const { ns, apiRequest, onLeft } = start()
+      advancePolls(ns, 9)
+      expect(apiRequest).toHaveBeenCalledTimes(9)
+
+      const delay = delayFor(9)
+      expect(delay).toBeGreaterThan(3000)
+      vi.advanceTimersByTime(Math.floor(delay) - 1)
+      expect(apiRequest).toHaveBeenCalledTimes(9)
+      vi.advanceTimersByTime(2)
+      expect(apiRequest).toHaveBeenCalledTimes(10)
+      expect(onLeft).not.toHaveBeenCalled()
+    })
+
+    describe("baseline with action_id", () => {
+      it("keeps polling while the answer has the same action_id", () => {
+        const { apiRequest, onLeft } = start()
+        vi.advanceTimersByTime(3000 * 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("keeps polling when only the action_id matches, whatever the rest says", () => {
+        const { apiRequest, onLeft } = start(undefined, { success: true, state: "SUCCESS", action_id: "act_1" })
+        vi.advanceTimersByTime(3000 * 2)
+        expect(apiRequest).toHaveBeenCalledTimes(2)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("calls onLeftRedirect once and stops on a different action_id", () => {
+        const { apiRequest, onLeft } = start()
+        reply(apiRequest, redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("treats an answer without action_id as left", () => {
+        const { apiRequest, onLeft } = start()
+        reply(apiRequest, redirectAnswer())
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe("baseline without action_id", () => {
+      const noId = { redirectUrl: url }
+
+      it("keeps polling on a REDIRECT to the same url", () => {
+        const { apiRequest, onLeft } = start(noId, redirectAnswer())
+        vi.advanceTimersByTime(3000 * 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("keeps polling when only the query or hash of the url changes", () => {
+        const { apiRequest, onLeft } = start(noId, redirectAnswer({ redirect: { hint: "", url: `${url}?token=fresh#frag` } }))
+        vi.advanceTimersByTime(3000 * 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("is left on a different path", () => {
+        const { onLeft } = start(noId, redirectAnswer({ redirect: { hint: "", url: "https://pay.test/other" } }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("is left on a different origin", () => {
+        const { onLeft } = start(noId, redirectAnswer({ redirect: { hint: "", url: "https://evil.test/step" } }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("compares an unparseable url exactly", () => {
+        const app = { redirectUrl: "myapp://pay?x=1" }
+        const same = start(app, redirectAnswer({ redirect: { hint: "", type: "deep_link", url: "myapp://pay?x=1" } }))
+        vi.advanceTimersByTime(3000)
+        expect(same.onLeft).not.toHaveBeenCalled()
+        const other = start(app, redirectAnswer({ redirect: { hint: "", type: "deep_link", url: "myapp://pay?x=2" } }))
+        vi.advanceTimersByTime(3000)
+        expect(other.onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("is left on a REDIRECT to a different url", () => {
+        const { apiRequest, onLeft } = start(noId, redirectAnswer({ redirect: { hint: "", url: "https://other.test" } }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      for (const [name, answer] of [
+        ["SUCCESS", { success: true, state: "SUCCESS" }],
+        ["PENDING", { success: true, state: "PENDING" }],
+        ["NEXT_STEP_REQUIRED with a form", { success: true, state: "NEXT_STEP_REQUIRED", elements: [] }],
+      ] as Array<[string, Response]>) {
+        it(`is left on ${name}`, () => {
+          const { apiRequest, onLeft } = start(noId, answer)
+          vi.advanceTimersByTime(3000)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+          vi.advanceTimersByTime(300000)
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+        })
+      }
+    })
+
+    it("a PENDING answer leaves and starts no pending poll chain", () => {
+      const { apiRequest, onLeft } = start(undefined, { success: true, state: "PENDING", action_id: "act_2" })
+      vi.advanceTimersByTime(3000)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(300000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("a SUCCESS answer with the success view disabled emits no success and leaves", () => {
+      const { apiRequest, emit, onLeft } = start(undefined, { success: true, state: "SUCCESS", action_id: "act_2" }, {
+        success: { enabled: false },
+      })
+      vi.advanceTimersByTime(3000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      expect(emit).not.toHaveBeenCalled()
+    })
+
+    it("an api error answer leaves", () => {
+      const { apiRequest, onLeft } = start()
+      reply(apiRequest, { success: false, error_type: "resource.not-found", message: "nope" })
+      vi.advanceTimersByTime(3000)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(300000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("a validation answer leaves", () => {
+      const { apiRequest, onLeft } = start()
+      reply(apiRequest, { success: false, error_type: "request.validation.error", invalid_fields: [] })
+      vi.advanceTimersByTime(3000)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+    })
+
+    it("a redirect-not-supported answer leaves", () => {
+      const { apiRequest, onLeft } = start()
+      reply(apiRequest, {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "", url: "app://x", type: "other" },
+        action_id: "act_1",
+      })
+      vi.advanceTimersByTime(3000)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+    })
+
+    describe("errors", () => {
+      const networkErrors: Array<[string, (apiRequest: ReturnType<typeof setup>["apiRequest"]) => void]> = [
+        ["status 0", apiRequest => failWith(apiRequest, { status: 0 })],
+        ["status 502", apiRequest => failWith(apiRequest, { status: 502 })],
+        ["status 409 on the error callback", apiRequest => failWith(apiRequest, { status: 409 })],
+        [
+          "status 409 with an error body",
+          apiRequest => reply(apiRequest, { success: false, error_type: "PaymentSimultaneouslyProcessedError", message: "busy" }, { status: 409 }),
+        ],
+        ["status 503 with a body", apiRequest => reply(apiRequest, {}, { status: 503 })],
+      ]
+
+      for (const [name, fail] of networkErrors) {
+        it(`${name}: no onLeftRedirect, no onFailure, retries at the next backoff step`, () => {
+          const { ns, apiRequest, onLeft } = start()
+          fail(apiRequest)
+          advancePolls(ns, 11)
+          expect(apiRequest).toHaveBeenCalledTimes(11)
+          expect(onLeft).not.toHaveBeenCalled()
+        })
+
+        it(`${name}: polling goes on normally after the api recovers`, () => {
+          const { ns, apiRequest, onLeft } = start()
+          fail(apiRequest)
+          advancePolls(ns, 2)
+          reply(apiRequest, redirectAnswer({ action_id: "act_2" }))
+          advancePolls(ns, 1, 2)
+          expect(apiRequest).toHaveBeenCalledTimes(3)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+        })
+      }
+
+      it("a 409 does not call onFailure of a normal request, which behaves as before", () => {
+        const { ns, apiRequest } = setup()
+        const onFailure = vi.fn()
+        reply(apiRequest, { success: false, error_type: "PaymentSimultaneouslyProcessedError", message: "busy" }, { status: 409 })
+        ns.APIImpl.getCurrentStep({ onFailure })
+        expect(onFailure).toHaveBeenCalledTimes(1)
+        expect(onFailure.mock.calls[0][0].error.code).toBe("PaymentSimultaneouslyProcessedError")
+
+        failWith(apiRequest, { status: 409 })
+        ns.APIImpl.getCurrentStep({ onFailure })
+        expect(onFailure).toHaveBeenCalledTimes(2)
+      })
+
+      it("a 5xx answer of a normal request is not routed to onNetworkFailure unless set", () => {
+        const { ns, apiRequest } = setup()
+        const onFailure = vi.fn()
+        failWith(apiRequest, { status: 502 })
+        ns.APIImpl.getCurrentStep({ serviceRetries: 0, onFailure })
+        expect(onFailure).toHaveBeenCalledTimes(1)
+      })
+
+      // Documented choice: any other api answer (4xx, 404, 401) is an answer, not a retry; the reload shows the outcome
+      for (const status of [400, 401]) {
+        it(`status ${status} leaves`, () => {
+          const { apiRequest, onLeft } = start()
+          failWith(apiRequest, { status, response: { error_type: "request.x", message: "no" } })
+          vi.advanceTimersByTime(3000)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+          vi.advanceTimersByTime(300000)
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+        })
+      }
+    })
+
+    it("ends silently at confirmation.timeout", () => {
+      const { apiRequest, onLeft } = start(undefined, undefined, { confirmation: { requiresAction: false, timeout: 10 } })
+      vi.advanceTimersByTime(9000)
+      expect(apiRequest).toHaveBeenCalledTimes(3)
+      // the last wait is shortened to the time left, then the chain ends without a request
+      vi.advanceTimersByTime(1002)
+      expect(apiRequest).toHaveBeenCalledTimes(3)
+      vi.advanceTimersByTime(300000)
+      expect(apiRequest).toHaveBeenCalledTimes(3)
+      expect(onLeft).not.toHaveBeenCalled()
+    })
+
+    describe("stop", () => {
+      it("cancels the scheduled poll", () => {
+        const { apiRequest, onLeft, stop } = start()
+        vi.advanceTimersByTime(1000)
+        stop()
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(0)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("ignores the answer of an in-flight poll", () => {
+        const { apiRequest, onLeft, stop } = start()
+        let answer: (data: any) => void = () => {}
+        apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+          answer = onSuccess
+        })
+        vi.advanceTimersByTime(3000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        stop()
+        answer(redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(300000)
+        expect(onLeft).not.toHaveBeenCalled()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("leaves a newer request alone", () => {
+        const { ns, apiRequest, onLeft, stop } = start()
+        reply(apiRequest, { success: true, state: "PENDING" })
+        // e.g. the step reload, which starts its own pending poll chain
+        ns.APIImpl.getCurrentStep({})
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        stop()
+        vi.advanceTimersByTime(3000)
+        expect(apiRequest).toHaveBeenCalledTimes(2)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("is safe to call twice", () => {
+        const { apiRequest, stop } = start()
+        stop()
+        expect(() => stop()).not.toThrow()
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(0)
+      })
+
+      it("is a no-op after the chain left", () => {
+        const { ns, apiRequest, onLeft, stop } = start()
+        reply(apiRequest, redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        // a request started by the reload must survive the late stop()
+        reply(apiRequest, { success: true, state: "PENDING" })
+        ns.APIImpl.getCurrentStep({})
+        stop()
+        vi.advanceTimersByTime(3000)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+      })
+    })
+
+    it("a second pollRedirect supersedes the first", () => {
+      const { ns, apiRequest, onLeft } = start()
+      const onLeft2 = vi.fn()
+      ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, onLeft2)
+      vi.advanceTimersByTime(3000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+
+      reply(apiRequest, redirectAnswer({ action_id: "act_2" }))
+      vi.advanceTimersByTime(3000)
+      expect(onLeft2).toHaveBeenCalledTimes(1)
+      expect(onLeft).not.toHaveBeenCalled()
+    })
+
+    it("a second pollRedirect drops the answer in flight of the first", () => {
+      const { ns, apiRequest, onLeft } = start()
+      let answer: (data: any) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      vi.advanceTimersByTime(3000)
+      const onLeft2 = vi.fn()
+      ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, onLeft2)
+      answer(redirectAnswer({ action_id: "act_2" }))
+      expect(onLeft).not.toHaveBeenCalled()
+      expect(onLeft2).not.toHaveBeenCalled()
+    })
+
+    describe("checkRedirectOnce", () => {
+      function check(
+        baseline: { actionId?: string, redirectUrl: string } = { actionId: "act_1", redirectUrl: url },
+        answer: Response = redirectAnswer({ action_id: "act_1" }),
+      ) {
+        const { ns, emit, apiRequest } = setup({}, answer)
+        apiRequest.mockClear()
+        const onLeft = vi.fn()
+        const onUnchanged = vi.fn()
+        const cancel = ns.APIImpl.checkRedirectOnce(baseline, { onLeft, onUnchanged })
+        return { ns, emit, apiRequest, onLeft, onUnchanged, cancel }
+      }
+
+      it("polls at once with a POST to apm-payment", () => {
+        const { apiRequest } = check()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(apiRequest.mock.calls[0][0]).toBe("POST")
+        expect(apiRequest.mock.calls[0][1]).toBe("invoices/iv_test/apm-payment")
+      })
+
+      it("a different action_id calls onLeft only", () => {
+        const { onLeft, onUnchanged } = check(undefined, redirectAnswer({ action_id: "act_2" }))
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        expect(onUnchanged).not.toHaveBeenCalled()
+      })
+
+      it("the same action_id calls onUnchanged only", () => {
+        const { apiRequest, onLeft, onUnchanged } = check()
+        expect(onUnchanged).toHaveBeenCalledTimes(1)
+        expect(onLeft).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("without action_id, the same REDIRECT url calls onUnchanged", () => {
+        const { onLeft, onUnchanged } = check({ redirectUrl: url }, redirectAnswer())
+        expect(onUnchanged).toHaveBeenCalledTimes(1)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("without action_id, SUCCESS calls onLeft and emits no success", () => {
+        const { emit, onLeft, onUnchanged } = check({ redirectUrl: url }, { success: true, state: "SUCCESS" })
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        expect(onUnchanged).not.toHaveBeenCalled()
+        expect(emit).not.toHaveBeenCalled()
+      })
+
+      it("a PENDING answer calls onLeft and no pending poll fires afterwards", () => {
+        const { apiRequest, onLeft, onUnchanged } = check(undefined, { success: true, state: "PENDING", action_id: "act_2" })
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        expect(onUnchanged).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      for (const [name, fail] of [
+        ["status 0", (apiRequest: any) => failWith(apiRequest, { status: 0 })],
+        ["status 409", (apiRequest: any) => failWith(apiRequest, { status: 409 })],
+        ["status 502", (apiRequest: any) => failWith(apiRequest, { status: 502 })],
+      ] as Array<[string, (apiRequest: any) => void]>) {
+        it(`${name} calls onUnchanged with no retry`, () => {
+          const { ns, apiRequest } = setup()
+          apiRequest.mockClear()
+          fail(apiRequest)
+          const onLeft = vi.fn()
+          const onUnchanged = vi.fn()
+          ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft, onUnchanged })
+          expect(onUnchanged).toHaveBeenCalledTimes(1)
+          expect(onLeft).not.toHaveBeenCalled()
+          vi.advanceTimersByTime(300000)
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+        })
+      }
+
+      it("an api error answer calls onLeft", () => {
+        const s = setup()
+        s.apiRequest.mockClear()
+        reply(s.apiRequest, { success: false, error_type: "resource.not-found", message: "nope" })
+        const onLeft = vi.fn()
+        const onUnchanged = vi.fn()
+        s.ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft, onUnchanged })
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        expect(onUnchanged).not.toHaveBeenCalled()
+      })
+
+      it("cancel() drops a late answer", () => {
+        const s = setup()
+        s.apiRequest.mockClear()
+        let answer: (data: any) => void = () => {}
+        s.apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+          answer = onSuccess
+        })
+        const onLeft = vi.fn()
+        const onUnchanged = vi.fn()
+        const cancel = s.ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft, onUnchanged })
+        cancel()
+        answer(redirectAnswer({ action_id: "act_2" }))
+        expect(onLeft).not.toHaveBeenCalled()
+        expect(onUnchanged).not.toHaveBeenCalled()
+      })
+
+      it("cancel() leaves a newer request alone", () => {
+        const s = setup()
+        s.apiRequest.mockClear()
+        let answer: (data: any) => void = () => {}
+        s.apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+          answer = onSuccess
+        })
+        const cancel = s.ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft: vi.fn(), onUnchanged: vi.fn() })
+        reply(s.apiRequest, { success: true, state: "PENDING" })
+        s.ns.APIImpl.getCurrentStep({})
+        cancel()
+        answer(redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(3000)
+        expect(s.apiRequest).toHaveBeenCalledTimes(3)
+      })
+
+      it("stops a running pollRedirect chain", () => {
+        const { ns, apiRequest, onLeft } = start()
+        ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft: vi.fn(), onUnchanged: vi.fn() })
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+    })
+
+    // The visibilitychange listener is registered on the global document the first time a poll is scheduled
+    const stubVisibility = () => {
+      const listeners: Array<() => void> = []
+      const doc = {
+        visibilityState: "hidden",
+        addEventListener: (_type: string, listener: () => void) => void listeners.push(listener),
+        show() {
+          doc.visibilityState = "visible"
+          listeners.forEach(listener => listener())
+        },
+      }
+      vi.stubGlobal("document", doc)
+      return doc
+    }
+
+    describe("a PENDING answer with the baseline action_id", () => {
+      const pendingSame = { success: true, state: "PENDING", action_id: "act_1" } as Response
+
+      it("is scheduled by the chain alone, one poll per backoff step", () => {
+        const { ns, apiRequest, onLeft } = start(undefined, pendingSame)
+        advancePolls(ns, 1)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(2)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("starts no pending chain and ends silently at confirmation.timeout", () => {
+        const { emit, apiRequest, onLeft } = start(undefined, pendingSame, { confirmation: { requiresAction: false, timeout: 10 } })
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(onLeft).not.toHaveBeenCalled()
+        expect(emit).not.toHaveBeenCalled()
+      })
+
+      it("checkRedirectOnce gives onUnchanged and schedules nothing", () => {
+        const { ns, apiRequest } = start(undefined, pendingSame)
+        apiRequest.mockClear()
+        const onLeft = vi.fn()
+        const onUnchanged = vi.fn()
+        ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft, onUnchanged })
+        expect(onUnchanged).toHaveBeenCalledTimes(1)
+        expect(onLeft).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it("stop() after a newer non-chain request started keeps that request's pending continuation", () => {
+      const { ns, apiRequest, stop } = start()
+      let answer: (data: any) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      vi.advanceTimersByTime(3000)
+      // the reload starts while the chain's request is in flight
+      ns.APIImpl.getCurrentStep({})
+      stop()
+      answer({ success: true, state: "PENDING" })
+      reply(apiRequest, { success: true, state: "PENDING" })
+      vi.advanceTimersByTime(3000)
+      expect(apiRequest).toHaveBeenCalledTimes(3)
+    })
+
+    it("a chain stopped before its first poll leaves the in-flight request of another flow alone", () => {
+      const { ns, apiRequest } = setup()
+      apiRequest.mockClear()
+      let answer: (data: any) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      // e.g. the step reload, still in flight when the chain starts
+      ns.APIImpl.getCurrentStep({})
+      const stop = ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, vi.fn())
+      stop()
+      reply(apiRequest, { success: true, state: "PENDING" })
+      answer({ success: true, state: "PENDING" })
+      vi.advanceTimersByTime(3000)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it("a visibility change during the last check does not make the next pollRedirect poll at once", () => {
+      const doc = stubVisibility()
+      const { ns, apiRequest } = start()
+      let answer: (data: any) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      const onUnchanged = vi.fn()
+      ns.APIImpl.checkRedirectOnce({ actionId: "act_1", redirectUrl: url }, { onLeft: vi.fn(), onUnchanged })
+      doc.show()
+      answer(redirectAnswer({ action_id: "act_1" }))
+      expect(onUnchanged).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+      reply(apiRequest, redirectAnswer({ action_id: "act_1" }))
+      ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, vi.fn())
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(0)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("a visibility change during an in-flight redirect poll runs the next poll at once, then waits 3000ms", () => {
+      const doc = stubVisibility()
+      const { apiRequest } = start()
+      let answer: (data: any) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      vi.advanceTimersByTime(3000)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      doc.show()
+      answer(redirectAnswer({ action_id: "act_1" }))
+      reply(apiRequest, redirectAnswer({ action_id: "act_1" }))
+      vi.advanceTimersByTime(0)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(3)
+    })
+
+    it("runs the scheduled poll at once when the page becomes visible and restarts the backoff", () => {
+      const doc = stubVisibility()
+      const { ns, apiRequest } = start()
+      advancePolls(ns, 9)
+      expect(apiRequest).toHaveBeenCalledTimes(9)
+
+      doc.show()
+      expect(apiRequest).toHaveBeenCalledTimes(10)
+      vi.advanceTimersByTime(2999)
+      expect(apiRequest).toHaveBeenCalledTimes(10)
+      vi.advanceTimersByTime(1)
+      expect(apiRequest).toHaveBeenCalledTimes(11)
+    })
+
+    it("does not poll when the page becomes visible after stop", () => {
+      const doc = stubVisibility()
+      const { apiRequest, stop } = start()
+      stop()
+      doc.show()
+      expect(apiRequest).toHaveBeenCalledTimes(0)
+    })
+
+    describe("backoff of the next request chain", () => {
+      it("initialise starts at 3000ms again", () => {
+        const { ns, apiRequest } = start()
+        advancePolls(ns, 12)
+        expect(apiRequest).toHaveBeenCalledTimes(12)
+
+        apiRequest.mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+        ns.APIImpl.initialise({})
+        expect(apiRequest).toHaveBeenCalledTimes(13)
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(13)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(14)
+      })
+
+      it("sendFormData starts at 3000ms again", () => {
+        const { ns, apiRequest } = start()
+        advancePolls(ns, 12)
+        expect(apiRequest).toHaveBeenCalledTimes(12)
+
+        apiRequest.mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+        ns.APIImpl.sendFormData({ field: "value" })({})
+        expect(apiRequest).toHaveBeenCalledTimes(13)
+        vi.advanceTimersByTime(2999)
+        expect(apiRequest).toHaveBeenCalledTimes(13)
+        vi.advanceTimersByTime(1)
+        expect(apiRequest).toHaveBeenCalledTimes(14)
+      })
+    })
+
+    it("keeps action_id on a REDIRECT config", () => {
+      const { ns } = setup({}, redirectAnswer({ action_id: "act_1" }))
+      const onSuccess = vi.fn()
+      ns.APIImpl.initialise({ onSuccess })
+      expect(onSuccess).toHaveBeenCalledTimes(1)
+      expect(onSuccess.mock.calls[0][0].state).toBe("REDIRECT")
+      expect(onSuccess.mock.calls[0][0].action_id).toBe("act_1")
     })
   })
 
