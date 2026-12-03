@@ -52,14 +52,12 @@ module ProcessOut {
     customer_token_id?: string
   }
 
-  export interface DynamicCheckoutPaymentMethodSelectedEventDetail {
+  export interface DynamicCheckoutSelectedPaymentMethod {
     payment_method_name: string
     payment_method_display_name: string
     // Payment method type as returned by the API: card, card_customer_token, apm,
     // apm_customer_token, googlepay or applepay
     payment_method_type: string
-    invoice_id: string
-    return_url: string | null
     customer_token_id?: string
   }
 
@@ -288,12 +286,33 @@ module ProcessOut {
       return window.dispatchEvent(event)
     }
 
+    // Express methods (wallets, saved payment methods) start a payment on every click, so they
+    // report each one. Regular methods (card, APMs) pass `onlyIfChanged`, since the buyer can keep
+    // interacting with an already selected form, and only report a switch from another method.
     static dispatchPaymentMethodSelectedEvent(
-      details: DynamicCheckoutPaymentMethodSelectedEventDetail,
+      paymentConfig: DynamicCheckoutPaymentConfig,
+      paymentMethod: DynamicCheckoutSelectedPaymentMethod,
+      options: { onlyIfChanged?: boolean } = {},
     ) {
+      const selectionKey = [
+        paymentMethod.payment_method_type,
+        paymentMethod.payment_method_name,
+        paymentMethod.customer_token_id || "",
+      ].join(":")
+
+      if (options.onlyIfChanged && paymentConfig.lastSelectedPaymentMethodKey === selectionKey) {
+        return false
+      }
+
+      paymentConfig.lastSelectedPaymentMethodKey = selectionKey
+
       const event = DynamicCheckoutEventsUtils.createEvent(
         DYNAMIC_CHECKOUT_EVENTS.PAYMENT_METHOD_SELECTED,
-        details,
+        {
+          ...paymentMethod,
+          invoice_id: paymentConfig.invoiceId,
+          return_url: paymentConfig.invoiceDetails.return_url || null,
+        },
       )
 
       return window.dispatchEvent(event)

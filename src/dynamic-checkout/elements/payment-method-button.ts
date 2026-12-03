@@ -143,19 +143,25 @@ module ProcessOut {
       return element
     }
 
-    // The radio button only emits "change" when it becomes checked, so the handler runs once per
-    // selection (click or keyboard) and again on every switch back, but not on clicks inside the
-    // already expanded form
-    protected onPaymentMethodSelected(handler: () => void) {
+    // Runs the handler on every interaction with this payment method while it is the checked one:
+    // selecting it (click or keyboard), but also clicking or focusing its form, which is the only
+    // interaction left when coming back from a dismissed wallet sheet (the radio stays checked) or
+    // when it is the sole, pre-checked method. Callers dedupe repeated calls.
+    protected onPaymentMethodInteraction(handler: () => void) {
       if (!this.radioButton) {
         return
       }
 
-      this.radioButton.addEventListener("change", () => {
+      const handleInteraction = () => {
+        // A label click runs before the radio gets checked, the radio's own click follows it
         if (this.radioButton.checked) {
           handler()
         }
-      })
+      }
+
+      this.radioButton.addEventListener("change", handleInteraction)
+      this.element.addEventListener("click", handleInteraction)
+      this.element.addEventListener("focusin", handleInteraction)
     }
 
     public appendChildren(children: HTMLElement) {

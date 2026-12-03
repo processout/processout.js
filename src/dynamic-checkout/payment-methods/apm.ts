@@ -50,14 +50,16 @@ module ProcessOut {
 
       super.appendChildren(this.getChildrenElement())
 
-      this.onPaymentMethodSelected(() => {
-        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
-          payment_method_name: paymentMethod.apm.gateway_name,
-          payment_method_display_name: this.paymentMethodDisplayName,
-          payment_method_type: paymentMethod.type,
-          invoice_id: this.paymentConfig.invoiceId,
-          return_url: this.paymentConfig.invoiceDetails.return_url || null,
-        })
+      this.onPaymentMethodInteraction(() => {
+        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+          this.paymentConfig,
+          {
+            payment_method_name: paymentMethod.apm.gateway_name,
+            payment_method_display_name: this.paymentMethodDisplayName,
+            payment_method_type: paymentMethod.type,
+          },
+          { onlyIfChanged: true },
+        )
       })
     }
 
