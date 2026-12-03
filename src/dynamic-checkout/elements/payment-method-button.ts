@@ -4,6 +4,7 @@ module ProcessOut {
   export abstract class PaymentMethodButton {
     public element: HTMLElement
     protected processOutInstance: ProcessOut
+    private radioButton?: HTMLInputElement
 
     constructor(
       processOutInstance: ProcessOut,
@@ -136,9 +137,31 @@ module ProcessOut {
 
       if (!deleteMode) {
         HTMLElements.appendChildren(rightContentWrapper, [radioButton])
+        this.radioButton = radioButton as HTMLInputElement
       }
 
       return element
+    }
+
+    // Runs the handler on every interaction with this payment method while it is the checked one:
+    // selecting it (click or keyboard), but also clicking or focusing its form, which is the only
+    // interaction left when coming back from a dismissed wallet sheet (the radio stays checked) or
+    // when it is the sole, pre-checked method. Callers dedupe repeated calls.
+    protected onPaymentMethodInteraction(handler: () => void) {
+      if (!this.radioButton) {
+        return
+      }
+
+      const handleInteraction = () => {
+        // A label click runs before the radio gets checked, the radio's own click follows it
+        if (this.radioButton.checked) {
+          handler()
+        }
+      }
+
+      this.radioButton.addEventListener("change", handleInteraction)
+      this.element.addEventListener("click", handleInteraction)
+      this.element.addEventListener("focusin", handleInteraction)
     }
 
     public appendChildren(children: HTMLElement) {

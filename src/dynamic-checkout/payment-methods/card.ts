@@ -43,6 +43,18 @@ module ProcessOut {
 
       super.appendChildren(cardForm)
       this.setupCardForm(cardForm)
+
+      this.onPaymentMethodInteraction(() => {
+        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+          this.paymentConfig,
+          {
+            payment_method_name: "card",
+            payment_method_display_name: this.paymentMethodDisplayName,
+            payment_method_type: paymentMethod.type,
+          },
+          { onlyIfChanged: true },
+        )
+      })
     }
 
     private setupCardForm(form: HTMLElement): void {

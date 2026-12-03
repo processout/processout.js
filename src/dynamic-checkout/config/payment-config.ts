@@ -55,6 +55,9 @@ module ProcessOut {
     cvcPlaceholder: DynamicCheckoutPublicConfigType["cvcPlaceholder"] = ""
     paymentMethodsOverrides: DynamicCheckoutPublicConfigType["paymentMethodsOverrides"] = {}
     invoiceDetails: DynamicCheckoutInternalConfigType["invoiceDetails"]
+    // Runtime state, not configuration: the payment method last reported in the
+    // payment_method_selected event, shared by every payment method of this checkout instance
+    lastSelectedPaymentMethodKey: string | null = null
 
     constructor(config: DynamicCheckoutPublicConfigType) {
       this.setInitialConfig(config)

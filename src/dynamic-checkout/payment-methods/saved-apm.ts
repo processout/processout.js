@@ -50,6 +50,13 @@ module ProcessOut {
       const { apm_customer_token, apm } = this.paymentMethod
       const { clientSecret, invoiceId } = this.paymentConfig
 
+      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(this.paymentConfig, {
+        payment_method_name: apm_customer_token.gateway_name,
+        payment_method_display_name: this.paymentMethodDisplayName,
+        payment_method_type: this.paymentMethod.type,
+        customer_token_id: apm_customer_token.customer_token_id,
+      })
+
       const cardPaymentOptions = {
         authorize_only: !this.paymentConfig.capturePayments,
         allow_fallback_to_sale: this.paymentConfig.allowFallbackToSale,
