@@ -48,6 +48,11 @@ module ProcessOut {
       // Event is sent after payment was confirmed to be completed. This is a final event
       "success": {
         trigger: 'user' | 'timeout' | 'immediate'
+        // State of the payment when the widget finished. `AUTHORIZED` and `CUSTOMER_ACTIONS_COMPLETED` mean
+        // the customer is done but the merchant still has to finalize the payment
+        paymentState: 'SUCCESS' | 'AUTHORIZED' | 'CUSTOMER_ACTIONS_COMPLETED'
+        // Actions the merchant can still take. Absent when none are available
+        availableActions?: Array<'AUTHORIZE' | 'CAPTURE'>
         // Id of the customer token created when `saveSource` was requested. Absent otherwise
         customerTokenId?: string
       }

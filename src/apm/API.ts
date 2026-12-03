@@ -114,7 +114,9 @@ module ProcessOut {
 
   export interface APISuccessBase extends APIResponseBase<FormFieldResult> {
     success: true,
-    state: "SUCCESS" | 'NEXT_STEP_REQUIRED' | 'PENDING' | 'REDIRECT',
+    state: "SUCCESS" | 'NEXT_STEP_REQUIRED' | 'PENDING' | 'REDIRECT' | 'AUTHORIZATION_PENDING' | 'CUSTOMER_ACTIONS_COMPLETED' | 'AUTHORIZED',
+    // Present when the merchant must finalize the payment (authorize and/or capture)
+    available_actions?: Array<'AUTHORIZE' | 'CAPTURE'>,
     customer_token?: { id: string },
     customer?: { id: string },
   }
@@ -207,12 +209,44 @@ module ProcessOut {
     >): void
   }
 
+  export type APMFinalizationAction = 'AUTHORIZE' | 'CAPTURE'
+
+  export type APMFinalizationResult = {
+    paymentState: string,
+    availableActions?: Array<APMFinalizationAction>,
+    customerTokenId?: string,
+  }
+
+  export type APMFinalizationFailure = {
+    code: string,
+    message: string,
+  }
+
   const TIMEOUT = 1000;
   let INITIAL_MAX_RETRIES = 0
   let POLLING_TIMEOUT_ID: number | null = null
   let POLLING_CANCELLED = false // Add cancellation flag
   /** Bumped on each makeRequest and on cancelPolling so stale responses / timers cannot duplicate polls. */
   let POLLING_GENERATION = 0
+  /**
+   * available_actions from the latest success-shaped api answer (makeRequest or finalize), bound to the invoice
+   * it came from; error/validation answers leave it as is. Gates authorize()/capture().
+   */
+  let LAST_AVAILABLE_ACTIONS: { invoiceId: string | undefined, actions: Array<APMFinalizationAction> } = { invoiceId: undefined, actions: [] }
+  /** Bumped on each initialise so a stale finalize answer cannot overwrite the actions of a newer session. */
+  let FINALIZE_GENERATION = 0
+  /** True while an authorize/capture request is in flight. */
+  let FINALIZING = false
+
+  // AUTHORIZATION_PENDING (provider is authorizing) is treated exactly like PENDING by the widget
+  export const isPendingState = (state: string | undefined): boolean => {
+    return state === 'PENDING' || state === 'AUTHORIZATION_PENDING';
+  }
+
+  // States after which the customer has nothing left to do; the widget shows the success view
+  const isCompletedState = (state: string | undefined): state is 'SUCCESS' | 'AUTHORIZED' | 'CUSTOMER_ACTIONS_COMPLETED' => {
+    return state === 'SUCCESS' || state === 'AUTHORIZED' || state === 'CUSTOMER_ACTIONS_COMPLETED';
+  }
 
   const isErrorResponse = (data: AuthorizationNetworkResponse | TokenizationNetworkResponse): data is NetworkErrorResponse => {
     const hasInvalidFields = 'invalid_fields' in data;
@@ -312,6 +346,9 @@ module ProcessOut {
     private constructor() {}
 
     public static initialise(options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) {
+      LAST_AVAILABLE_ACTIONS = { invoiceId: undefined, actions: [] };
+      FINALIZE_GENERATION++;
+
       const context = ContextImpl.context;
       const flow = context.flow;
       let source = undefined;
@@ -359,6 +396,108 @@ module ProcessOut {
         
         return this.post(data, options)
       }
+    }
+
+    /**
+     * Headless authorize/capture of the invoice once the widget ended with a finalizable state.
+     * Renders nothing, emits no event and does not poll.
+     */
+    public static finalize(
+      action: APMFinalizationAction,
+      onDone: (result: APMFinalizationResult) => void,
+      onError: (failure: APMFinalizationFailure) => void,
+      ownerContext: APMContext
+    ): void {
+      const context = ContextImpl.context;
+
+      if (ownerContext !== context) {
+        onError({
+          code: 'processout-js.apm.stale-instance',
+          message: 'This widget instance is no longer active. Use the latest APM instance to authorize or capture.',
+        });
+        return;
+      }
+
+      if (context.flow !== 'authorization') {
+        onError({
+          code: 'processout-js.apm.finalization-not-supported',
+          message: 'Authorize and capture are only supported in the authorization flow.',
+        });
+        return;
+      }
+
+      if (FINALIZING) {
+        onError({
+          code: 'processout-js.apm.finalization-in-progress',
+          message: 'Another authorize or capture request is still in progress.',
+        });
+        return;
+      }
+
+      const boundActions = LAST_AVAILABLE_ACTIONS.invoiceId === context.invoiceId ? LAST_AVAILABLE_ACTIONS.actions : [];
+
+      if (boundActions.indexOf(action) === -1) {
+        onError({
+          code: 'processout-js.apm.action-not-available',
+          message: `The ${action} action is not available for this payment.`,
+        });
+        return;
+      }
+
+      const endpoint = ['invoices', context.invoiceId, action.toLowerCase()].join('/');
+      const clientSecret = context.clientSecret;
+      const generation = FINALIZE_GENERATION;
+      const invoiceId = context.invoiceId;
+
+      FINALIZING = true;
+
+      context.poClient.apiRequest(
+        'POST',
+        endpoint,
+        {},
+        (response: any) => {
+          FINALIZING = false;
+
+          if (!response || response.success !== true) {
+            onError({
+              code: (response && response.error_type) || 'processout-js.apm.finalization-failed',
+              message: (response && response.message) || '',
+            });
+            return;
+          }
+
+          const apm = response.apm;
+
+          if (!apm) {
+            onDone({ paymentState: 'UNKNOWN' });
+            return;
+          }
+
+          if (generation === FINALIZE_GENERATION && context === ContextImpl.context) {
+            LAST_AVAILABLE_ACTIONS = { invoiceId, actions: apm.available_actions || [] };
+          }
+
+          const result: APMFinalizationResult = { paymentState: apm.state };
+          if (apm.available_actions && apm.available_actions.length > 0) {
+            result.availableActions = apm.available_actions;
+          }
+          if (apm.customer_token && apm.customer_token.id) {
+            result.customerTokenId = apm.customer_token.id;
+          }
+          onDone(result);
+        },
+        (req: any, _, errorCode) => {
+          FINALIZING = false;
+
+          const body = req && req.response;
+          onError({
+            code: (body && body.error_type) || errorCode || 'processout-js.internal-server-error',
+            message: (body && body.message) || 'Internal server error. Please contact support.',
+          });
+        },
+        0,
+        clientSecret ? { clientSecret } : undefined
+      );
     }
 
     private static get(
@@ -487,7 +626,14 @@ module ProcessOut {
             return;
           }
 
-          if (apiResponse.state === 'PENDING') {
+          if (context === ContextImpl.context) {
+            LAST_AVAILABLE_ACTIONS = {
+              invoiceId: context.invoiceId,
+              actions: (apiResponse as APISuccessBase).available_actions || [],
+            };
+          }
+
+          if (isPendingState(apiResponse.state)) {
             // Reset cancellation flag when we get a PENDING response - this is when we need to start/resume polling
             POLLING_CANCELLED = false;
             
@@ -554,9 +700,16 @@ module ProcessOut {
             POLLING_TIMEOUT_ID = null;
           }
           
-          if (apiResponse.state === 'SUCCESS' && !ContextImpl.context.success.enabled) {
+          if (isCompletedState(apiResponse.state) && !ContextImpl.context.success.enabled) {
             storage.remove('pending.startTime')
-            const payload: ProcessOut.APMEvents['success'] = { trigger: 'immediate' };
+            const payload: ProcessOut.APMEvents['success'] = {
+              trigger: 'immediate',
+              paymentState: apiResponse.state,
+            };
+            const availableActions = (apiResponse as APISuccessBase).available_actions;
+            if (availableActions && availableActions.length > 0) {
+              payload.availableActions = availableActions;
+            }
             if (apiResponse.customer_token && apiResponse.customer_token.id) {
               payload.customerTokenId = apiResponse.customer_token.id;
             }
@@ -660,6 +813,20 @@ module ProcessOut {
       }
 
       return this.addPaymentFields(result, response)
+    }
+
+    /**
+     * Drops state tied to the previous widget. The context is global, so a poll
+     * or retry timer left over from an old widget would otherwise fire against
+     * the new widget's context and callbacks.
+     * FINALIZING is left as is on purpose: a finalize still in flight from the old
+     * widget blocks the new widget's finalize until it settles, which is safer than
+     * two concurrent finalize calls on the same invoice.
+     */
+    public static resetForNewInstance(): void {
+      APIImpl.cancelPolling();
+      LAST_AVAILABLE_ACTIONS = { invoiceId: undefined, actions: [] };
+      FINALIZE_GENERATION++;
     }
 
     public static cancelPolling(): void {

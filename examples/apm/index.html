@@ -40,8 +40,65 @@
 </div>
 <div id="action-overlay-root" title="PSP action overlay mounts here when the option above is enabled"></div>
 <div id="apm-container"></div>
+<div id="finalization" hidden>
+  <h3>Finalization</h3>
+  <button type="button" id="finalize-authorize" disabled>Authorize</button>
+  <button type="button" id="finalize-capture" disabled>Capture</button>
+  <pre id="finalization-result"></pre>
+</div>
 <script src="../../dist/processout.js" crossorigin="anonymous"></script>
 <script>
+  const finalizationEl = document.getElementById('finalization')
+  const finalizeButtons = {
+    AUTHORIZE: document.getElementById('finalize-authorize'),
+    CAPTURE: document.getElementById('finalize-capture'),
+  }
+  const finalizationResultEl = document.getElementById('finalization-result')
+  let finalizationApm = null
+
+  function enableFinalizationActions(actions) {
+    Object.keys(finalizeButtons).forEach(action => {
+      finalizeButtons[action].disabled = !actions || actions.indexOf(action) === -1
+    })
+  }
+
+  function resetFinalization() {
+    finalizationApm = null
+    finalizationEl.hidden = true
+    finalizationResultEl.textContent = ''
+    enableFinalizationActions([])
+  }
+
+  function showFinalization(apm, actions) {
+    finalizationApm = apm
+    finalizationResultEl.textContent = ''
+    finalizationEl.hidden = false
+    enableFinalizationActions(actions)
+  }
+
+  function runFinalization(method) {
+    if (!finalizationApm) return
+    enableFinalizationActions([])
+    const current = finalizationApm
+    current[method](
+      function (result) {
+        if (finalizationApm !== current) return
+        finalizationResultEl.textContent = JSON.stringify(result, null, 2)
+        console.log('finalization result', result)
+        enableFinalizationActions(result.availableActions)
+      },
+      function (failure) {
+        if (finalizationApm !== current) return
+        finalizationResultEl.textContent = JSON.stringify(failure, null, 2)
+        console.log('finalization failure', failure)
+        enableFinalizationActions([])
+      }
+    )
+  }
+
+  finalizeButtons.AUTHORIZE.addEventListener('click', function () { runFinalization('authorize') })
+  finalizeButtons.CAPTURE.addEventListener('click', function () { runFinalization('capture') })
+
   function populateGatewaySelect(gateways) {
     const select = document.getElementById('apm-gateway');
     gateways
@@ -139,6 +196,7 @@
 
     document.querySelector('#initialise-apm').addEventListener('submit', (e) => {
       e.preventDefault()
+      resetFinalization()
       const gatewayConfigurationId = gatewayEl.value.split(':')[0]
       const invoiceId = invoiceIdEl.value
       const clientSecret = clientSecretEl.value
@@ -224,6 +282,9 @@
       if (apm) {
         apm.on('*', ({ type, ...rest }) => {
           console.log(Date.now(), `apm event - ${type}`, rest)
+          if (type === 'success' && rest.availableActions && rest.availableActions.length > 0) {
+            showFinalization(apm, rest.availableActions)
+          }
           if (type === 'success' || type === 'failure' || type === 'payment-cancelled') {
             apm.cleanUp()
           }

@@ -69,7 +69,12 @@ module ProcessOut {
       const token = config.customer_token;
       const payload: APMEvents['success'] = {
         trigger,
+        paymentState: config.state as APMEvents['success']['paymentState'],
       };
+
+      if (config.available_actions && config.available_actions.length > 0) {
+        payload.availableActions = config.available_actions;
+      }
 
       if (token && token.id) {
         payload.customerTokenId = token.id;
@@ -87,7 +92,7 @@ module ProcessOut {
         this.timeoutSet = true
         setTimeout(() => {
           ContextImpl.context.events.emit('success', this.payload('timeout'));
-        }, this.timeout)
+        }, this.timeout * 1000)
       }
 
       const title = this.props.config.invoice ? 'Payment approved!' : "You're all set!"

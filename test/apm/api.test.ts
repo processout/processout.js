@@ -129,14 +129,14 @@ describe("APM API buy and tokenize", () => {
         { success: true, state: "SUCCESS", customer_token: { id: "tok_1" } },
       )
       ns.APIImpl.initialise({})
-      expect(emit).toHaveBeenCalledWith("success", { trigger: "immediate", customerTokenId: "tok_1" })
+      expect(emit).toHaveBeenCalledWith("success", { trigger: "immediate", paymentState: "SUCCESS", customerTokenId: "tok_1" })
     })
 
     it("emits only the trigger on immediate success without a customer token", () => {
       const { ns, emit } = setup({ success: { enabled: false } }, { success: true, state: "SUCCESS" })
       ns.APIImpl.initialise({})
       expect(emit).toHaveBeenCalledTimes(1)
-      expect(emit.mock.calls[0][1]).toEqual({ trigger: "immediate" })
+      expect(emit.mock.calls[0][1]).toEqual({ trigger: "immediate", paymentState: "SUCCESS" })
       expect(emit.mock.calls[0][1]).not.toHaveProperty("customerTokenId")
     })
 
@@ -173,6 +173,143 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
+  describe("manual finalization states", () => {
+    const finalStates = [
+      { state: "SUCCESS", available_actions: undefined },
+      { state: "AUTHORIZED", available_actions: ["CAPTURE"] },
+      { state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: ["AUTHORIZE"] },
+      { state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: ["CAPTURE"] },
+    ]
+
+    it("AUTHORIZATION_PENDING keeps polling like PENDING", () => {
+      const { ns, apiRequest } = setup()
+      apiRequest
+        .mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "AUTHORIZATION_PENDING" }))
+        .mockImplementationOnce((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "SUCCESS" }))
+      const onSuccess = vi.fn()
+      ns.APIImpl.initialise({ onSuccess })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1000)
+
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(onSuccess).toHaveBeenCalledTimes(2)
+      expect(onSuccess.mock.calls[0][0].state).toBe("AUTHORIZATION_PENDING")
+      expect(onSuccess.mock.calls[1][0].state).toBe("SUCCESS")
+    })
+
+    it("AUTHORIZATION_PENDING times out like PENDING", () => {
+      const { ns } = setup({}, { success: true, state: "AUTHORIZATION_PENDING" })
+      const onSuccess = vi.fn()
+      const onFailure = vi.fn()
+      ns.APIImpl.initialise({ onSuccess, onFailure, initialTimestamp: Date.now() - 901 * 1000 })
+
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onFailure).toHaveBeenCalledTimes(1)
+      expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.polling-reached")
+    })
+
+    for (const { state, available_actions } of finalStates.slice(1)) {
+      it(`${state} (${available_actions}) stops polling and passes available_actions to onSuccess`, () => {
+        const { ns, apiRequest } = setup({}, { success: true, state, available_actions })
+        const onSuccess = vi.fn()
+        ns.APIImpl.initialise({ onSuccess })
+        vi.advanceTimersByTime(5000)
+
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        expect(onSuccess.mock.calls[0][0].state).toBe(state)
+        expect(onSuccess.mock.calls[0][0].available_actions).toEqual(available_actions)
+      })
+    }
+
+    for (const { state, available_actions } of finalStates) {
+      it(`emits immediate success for ${state} (${available_actions}) when success is disabled`, () => {
+        const { ns, emit } = setup({ success: { enabled: false } }, { success: true, state, available_actions })
+        ns.APIImpl.initialise({ onSuccess: vi.fn() })
+
+        const expected: Record<string, unknown> = { trigger: "immediate", paymentState: state }
+        if (available_actions) expected.availableActions = available_actions
+        expect(emit).toHaveBeenCalledTimes(1)
+        expect(emit).toHaveBeenCalledWith("success", expected)
+      })
+    }
+
+    it("includes customerTokenId alongside availableActions on immediate success", () => {
+      const { ns, emit } = setup(
+        { success: { enabled: false } },
+        { success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"], customer_token: { id: "tok_1" } },
+      )
+      ns.APIImpl.initialise({})
+      expect(emit).toHaveBeenCalledWith("success", {
+        trigger: "immediate",
+        paymentState: "AUTHORIZED",
+        availableActions: ["CAPTURE"],
+        customerTokenId: "tok_1",
+      })
+    })
+
+    it("omits availableActions on immediate success when the list is empty", () => {
+      const { ns, emit } = setup(
+        { success: { enabled: false } },
+        { success: true, state: "SUCCESS", available_actions: [] },
+      )
+      ns.APIImpl.initialise({})
+      expect(emit.mock.calls[0][1]).toEqual({ trigger: "immediate", paymentState: "SUCCESS" })
+      expect(emit.mock.calls[0][1]).not.toHaveProperty("availableActions")
+    })
+
+    it("does not emit immediate success while success is enabled", () => {
+      const { ns, emit } = setup({}, { success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"] })
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      expect(emit).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("page load", () => {
+    function createPage(requests: Array<Record<string, any>>) {
+      const render = vi.fn()
+      const { ns } = setup({ page: { render } })
+      // Skip the constructor (it builds DOM); only load() is under test.
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      const request = (options: any) => options.onSuccess(requests.shift())
+      return { ns, page, render, request }
+    }
+
+    for (const state of ["AUTHORIZED", "CUSTOMER_ACTIONS_COMPLETED"]) {
+      it(`renders the success view for ${state}`, () => {
+        const { ns, page, render, request } = createPage([
+          { success: true, state, available_actions: ["CAPTURE"] },
+        ])
+        page.load(request)
+        expect(render).toHaveBeenCalledTimes(1)
+        expect(render.mock.calls[0][0]).toBe(ns.APMViewSuccess)
+        expect(render.mock.calls[0][1].config.state).toBe(state)
+        expect(render.mock.calls[0][1].config.available_actions).toEqual(["CAPTURE"])
+      })
+    }
+
+    it("renders the pending view once across PENDING and AUTHORIZATION_PENDING", () => {
+      const { ns, page, render, request } = createPage([
+        { success: true, state: "PENDING" },
+        { success: true, state: "AUTHORIZATION_PENDING" },
+        { success: true, state: "AUTHORIZATION_PENDING" },
+        { success: true, state: "PENDING" },
+      ])
+      for (let i = 0; i < 4; i++) page.load(request)
+      expect(render).toHaveBeenCalledTimes(1)
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
+    })
+
+    it("renders the pending view when entering AUTHORIZATION_PENDING directly", () => {
+      const { ns, page, render, request } = createPage([{ success: true, state: "AUTHORIZATION_PENDING" }])
+      page.load(request)
+      expect(render).toHaveBeenCalledTimes(1)
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
+      expect(render.mock.calls[0][1].config.state).toBe("AUTHORIZATION_PENDING")
+    })
+  })
+
   describe("success view", () => {
     function createView(customerToken?: { id: string }) {
       const { ns, emit } = setup()
@@ -184,29 +321,552 @@ describe("APM API buy and tokenize", () => {
     it("emits customerTokenId when the user clicks done and a token exists", () => {
       const { view, emit } = createView({ id: "tok_1" })
       view.handleDoneClick()
-      expect(emit).toHaveBeenCalledWith("success", { trigger: "user", customerTokenId: "tok_1" })
+      expect(emit).toHaveBeenCalledWith("success", { trigger: "user", paymentState: "SUCCESS", customerTokenId: "tok_1" })
     })
 
     it("emits only the trigger when the user clicks done without a token", () => {
       const { view, emit } = createView()
       view.handleDoneClick()
-      expect(emit.mock.calls[0][1]).toEqual({ trigger: "user" })
+      expect(emit.mock.calls[0][1]).toEqual({ trigger: "user", paymentState: "SUCCESS" })
       expect(emit.mock.calls[0][1]).not.toHaveProperty("customerTokenId")
+    })
+
+    it("includes paymentState and availableActions for user and timeout payloads", () => {
+      const { ns, emit } = setup()
+      const config = { success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"], customer_token: { id: "tok_1" } }
+      const view = new ns.APMViewSuccess(null, null, { config })
+      view.handleDoneClick()
+      view.render()
+      vi.runAllTimers()
+      const expected = { paymentState: "AUTHORIZED", availableActions: ["CAPTURE"], customerTokenId: "tok_1" }
+      expect(emit).toHaveBeenNthCalledWith(1, "success", { trigger: "user", ...expected })
+      expect(emit).toHaveBeenNthCalledWith(2, "success", { trigger: "timeout", ...expected })
+    })
+
+    it("omits availableActions when none are provided", () => {
+      const { ns, emit } = setup()
+      const config = { success: true, state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: [] }
+      new ns.APMViewSuccess(null, null, { config }).handleDoneClick()
+      expect(emit.mock.calls[0][1]).toEqual({ trigger: "user", paymentState: "CUSTOMER_ACTIONS_COMPLETED" })
     })
 
     it("emits customerTokenId on timeout when a token exists", () => {
       const { view, emit } = createView({ id: "tok_1" })
       view.render()
       vi.runAllTimers()
-      expect(emit).toHaveBeenCalledWith("success", { trigger: "timeout", customerTokenId: "tok_1" })
+      expect(emit).toHaveBeenCalledWith("success", { trigger: "timeout", paymentState: "SUCCESS", customerTokenId: "tok_1" })
     })
 
     it("emits only the trigger on timeout without a token", () => {
       const { view, emit } = createView()
       view.render()
       vi.runAllTimers()
-      expect(emit.mock.calls[0][1]).toEqual({ trigger: "timeout" })
+      expect(emit.mock.calls[0][1]).toEqual({ trigger: "timeout", paymentState: "SUCCESS" })
       expect(emit.mock.calls[0][1]).not.toHaveProperty("customerTokenId")
+    })
+  })
+
+  describe("finalization", () => {
+    const finalizable = { success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"] }
+
+    /** Runs a first api answer through makeRequest, then switches the api mock to `next`. */
+    function setupFinalizable(overrides: Record<string, any> = {}, first: Response = finalizable, next?: Response | ((...args: any[]) => void)) {
+      const ctx = setup(overrides, first)
+      ctx.ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      ctx.apiRequest.mockClear()
+      if (typeof next === "function") {
+        ctx.apiRequest.mockImplementation(next)
+      } else if (next) {
+        ctx.apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(next))
+      }
+      return ctx
+    }
+
+    function run(ns: Record<string, any>, action: "AUTHORIZE" | "CAPTURE" = "CAPTURE") {
+      const onDone = vi.fn()
+      const onError = vi.fn()
+      ns.APIImpl.finalize(action, onDone, onError, ns.ContextImpl.context)
+      return { onDone, onError }
+    }
+
+    const apmSuccess = (apm: Record<string, any> | undefined, extra: Record<string, any> = {}) => ({
+      success: true,
+      ...(apm ? { apm } : {}),
+      ...extra,
+    })
+
+    it("initialise resets available actions from a previous session", () => {
+      const { ns, apiRequest } = setupFinalizable()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      apiRequest.mockClear()
+      const { onDone, onError } = run(ns, "CAPTURE")
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.action-not-available" }))
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("capture posts to invoices/{id}/capture with an empty body and no client secret", () => {
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, apmSuccess({ state: "SUCCESS" }))
+      run(ns, "CAPTURE")
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      const call = apiRequest.mock.calls[0]
+      expect(call[0]).toBe("POST")
+      expect(call[1]).toBe("invoices/iv_test/capture")
+      expect(call[2]).toEqual({})
+      expect(call[5]).toBe(0)
+      expect(call[6]).toBeUndefined()
+    })
+
+    it("authorize posts to invoices/{id}/authorize with the client secret", () => {
+      const { ns, apiRequest } = setupFinalizable(
+        { clientSecret: "secret_x" },
+        { success: true, state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: ["AUTHORIZE"] },
+        apmSuccess({ state: "AUTHORIZED" }),
+      )
+      run(ns, "AUTHORIZE")
+      const call = apiRequest.mock.calls[0]
+      expect(call[1]).toBe("invoices/iv_test/authorize")
+      expect(call[2]).toEqual({})
+      expect(call[5]).toBe(0)
+      expect(call[6]).toEqual({ clientSecret: "secret_x" })
+      expect(call[6]).not.toHaveProperty("isLegacy")
+    })
+
+    it("maps a full apm answer to the result", () => {
+      const { ns } = setupFinalizable({}, finalizable, apmSuccess({
+        state: "AUTHORIZED",
+        available_actions: ["CAPTURE"],
+        customer_token: { id: "tok_1" },
+        invoice: {},
+      }))
+      const { onDone, onError } = run(ns)
+      expect(onError).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledTimes(1)
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "AUTHORIZED", availableActions: ["CAPTURE"], customerTokenId: "tok_1" })
+    })
+
+    it("omits optional keys when absent or empty", () => {
+      const { ns } = setupFinalizable({}, finalizable, apmSuccess({ state: "SUCCESS", available_actions: [] }))
+      const { onDone } = run(ns)
+      expect(onDone.mock.calls[0][0]).toEqual({ paymentState: "SUCCESS" })
+      expect(onDone.mock.calls[0][0]).not.toHaveProperty("availableActions")
+      expect(onDone.mock.calls[0][0]).not.toHaveProperty("customerTokenId")
+    })
+
+    it("maps a 202 style answer the same way", () => {
+      const { ns } = setupFinalizable({}, finalizable, apmSuccess({ state: "PENDING", customer_token: { id: "tok_2" } }))
+      const { onDone } = run(ns)
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "PENDING", customerTokenId: "tok_2" })
+    })
+
+    it("answers UNKNOWN when success has no apm key", () => {
+      const { ns } = setupFinalizable({}, finalizable, apmSuccess(undefined))
+      const { onDone } = run(ns)
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "UNKNOWN" })
+    })
+
+    it("maps success false with error_type to onError", () => {
+      const { ns } = setupFinalizable({}, finalizable, { success: false, error_type: "invoice.gone", message: "Payment failed" })
+      const { onDone, onError } = run(ns)
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledWith({ code: "invoice.gone", message: "Payment failed" })
+    })
+
+    it("uses the default code when success false has no error_type", () => {
+      const { ns } = setupFinalizable({}, finalizable, { success: false, message: "Nope" })
+      const { onError } = run(ns)
+      expect(onError).toHaveBeenCalledWith({ code: "processout-js.apm.finalization-failed", message: "Nope" })
+    })
+
+    it("maps a network error to onError with the error code", () => {
+      const { ns } = setupFinalizable({}, finalizable, (_m, _e, _d, _s, onError) =>
+        onError({ status: 0 }, undefined, "processout-js.network-issue"),
+      )
+      const { onDone, onError } = run(ns)
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError).toHaveBeenCalledWith({
+        code: "processout-js.network-issue",
+        message: "Internal server error. Please contact support.",
+      })
+    })
+
+    it("falls back to internal-server-error on a network error without a code", () => {
+      const { ns } = setupFinalizable({}, finalizable, (_m, _e, _d, _s, onError) => onError({ status: 500 }, undefined, undefined))
+      const { onError } = run(ns)
+      expect(onError).toHaveBeenCalledWith({
+        code: "processout-js.internal-server-error",
+        message: "Internal server error. Please contact support.",
+      })
+    })
+
+    it("rejects in the tokenization flow without a request", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      const { onDone, onError } = run(ns)
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.finalization-not-supported")
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("rejects an action missing from the last available_actions without a request", () => {
+      const { ns, apiRequest } = setupFinalizable()
+      const { onDone, onError } = run(ns, "AUTHORIZE")
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      expect(onError.mock.calls[0][0].message).toContain("AUTHORIZE")
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("allows the listed action", () => {
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, apmSuccess({ state: "SUCCESS" }))
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).not.toHaveBeenCalled()
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("rejects when no api answer was seen yet", () => {
+      const { ns, apiRequest } = setup()
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("rejects when the last answer had no available_actions", () => {
+      const { ns, apiRequest } = setupFinalizable({}, { success: true, state: "SUCCESS" })
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("updates the available actions from a finalize response", () => {
+      const { ns, apiRequest } = setupFinalizable(
+        {},
+        { success: true, state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: ["AUTHORIZE"] },
+        apmSuccess({ state: "AUTHORIZED", available_actions: ["CAPTURE"] }),
+      )
+      expect(run(ns, "CAPTURE").onError).toHaveBeenCalledTimes(1)
+      expect(apiRequest).not.toHaveBeenCalled()
+
+      const first = run(ns, "AUTHORIZE")
+      expect(first.onDone).toHaveBeenCalledWith({ paymentState: "AUTHORIZED", availableActions: ["CAPTURE"] })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+
+      expect(run(ns, "AUTHORIZE").onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      const second = run(ns, "CAPTURE")
+      expect(second.onError).not.toHaveBeenCalled()
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it("emits no events and does not poll, even when the result is PENDING", () => {
+      const { ns, emit, apiRequest } = setupFinalizable({}, finalizable, apmSuccess({ state: "PENDING" }))
+      const { onDone } = run(ns)
+      vi.advanceTimersByTime(60000)
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "PENDING" })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(emit).not.toHaveBeenCalled()
+    })
+
+    it("works after the page was cleaned up", () => {
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, apmSuccess({ state: "SUCCESS" }))
+      const page = Object.create(ns.APMPageImpl.prototype)
+      const removeChild = vi.fn()
+      page.hostElement = { firstChild: {}, removeChild }
+      page.cleanUp()
+      expect(removeChild).toHaveBeenCalledTimes(1)
+      const { onDone } = run(ns, "CAPTURE")
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "SUCCESS" })
+    })
+
+    it("rejects a concurrent finalize and allows a new one after the answer", () => {
+      let answer: (r: Response) => void = () => {}
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, (_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      const first = run(ns, "CAPTURE")
+      const second = run(ns, "CAPTURE")
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(second.onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.finalization-in-progress" }))
+      answer(apmSuccess({ state: "AUTHORIZED", available_actions: ["CAPTURE"] }))
+      expect(first.onDone).toHaveBeenCalledTimes(1)
+      run(ns, "CAPTURE")
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
+    it("binds available actions to the invoice", () => {
+      const { ns, apiRequest } = setupFinalizable({ invoiceId: "iv_A" })
+      ns.ContextImpl.instance.initialise({ ...ns.ContextImpl.context, invoiceId: "iv_B" })
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.action-not-available" }))
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("a stale finalize answer after initialise does not overwrite the actions", () => {
+      let answer: (r: Response) => void = () => {}
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, (_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      const { onDone } = run(ns, "CAPTURE")
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "AUTHORIZED", available_actions: ["AUTHORIZE"] }))
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      answer(apmSuccess({ state: "SUCCESS", available_actions: ["CAPTURE"] }))
+      expect(onDone).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.action-not-available" }))
+      expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it("rejects finalize from an instance whose context was replaced", () => {
+      const { ns, apiRequest } = setupFinalizable()
+      const oldContext = ns.ContextImpl.context
+      ns.ContextImpl.instance.initialise({ ...oldContext })
+      const newContext = ns.ContextImpl.context
+      expect(newContext).not.toBe(oldContext)
+      for (const action of ["CAPTURE", "AUTHORIZE"]) {
+        const onDone = vi.fn()
+        const onError = vi.fn()
+        ns.APIImpl.finalize(action, onDone, onError, oldContext)
+        expect(onDone).not.toHaveBeenCalled()
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.stale-instance" }))
+      }
+      expect(apiRequest).not.toHaveBeenCalled()
+
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+      const onDone = vi.fn()
+      const onError = vi.fn()
+      ns.APIImpl.finalize("CAPTURE", onDone, onError, newContext)
+      expect(onError).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledWith({ paymentState: "SUCCESS" })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("a late makeRequest answer from a replaced context does not set the actions", () => {
+      for (const invoiceId of ["iv_test", "iv_other"]) {
+        const { ns, apiRequest } = setup()
+        let answer: (r: Response) => void = () => {}
+        apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+          answer = onSuccess
+        })
+        ns.APIImpl.initialise({ onSuccess: vi.fn() })
+        ns.ContextImpl.instance.initialise({ ...ns.ContextImpl.context, invoiceId })
+        answer(finalizable)
+        apiRequest.mockClear()
+        apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+        const { onError } = run(ns, "CAPTURE")
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "processout-js.apm.action-not-available" }))
+        expect(apiRequest).not.toHaveBeenCalled()
+      }
+    })
+
+    it("a makeRequest answer for the current context sets the actions", () => {
+      const { ns, apiRequest } = setup()
+      let answer: (r: Response) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      answer(finalizable)
+      apiRequest.mockClear()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+      const { onDone, onError } = run(ns, "CAPTURE")
+      expect(onError).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
+
+    it("a late finalize answer after a context switch does not overwrite the actions", () => {
+      let answer: (r: Response) => void = () => {}
+      const { ns, apiRequest } = setupFinalizable({}, finalizable, (_m, _e, _d, onSuccess) => {
+        answer = onSuccess
+      })
+      const first = run(ns, "CAPTURE")
+      ns.ContextImpl.instance.initialise({ ...ns.ContextImpl.context })
+      answer(apmSuccess({ state: "AUTHORIZED", available_actions: ["AUTHORIZE"] }))
+      expect(first.onDone).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+      const { onDone, onError } = run(ns, "CAPTURE")
+      expect(onError).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
+
+    it("error and validation answers leave the stored actions unchanged", () => {
+      const { ns, apiRequest } = setupFinalizable()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) =>
+        onSuccess({ success: false, error_type: "request.validation.error", invalid_fields: [] }),
+      )
+      ns.APIImpl.sendFormData({ field: "value" })({})
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess({ success: false, error_type: "gateway.error" }))
+      ns.APIImpl.getCurrentStep({})
+      apiRequest.mockClear()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+      const { onDone, onError } = run(ns, "CAPTURE")
+      expect(onError).not.toHaveBeenCalled()
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
+
+    it("network error uses error_type and message from req.response", () => {
+      const { ns } = setupFinalizable({}, finalizable, (_m, _e, _d, _s, onError) =>
+        onError({ response: { error_type: "invoice.not-capturable", message: "nope" } }, undefined, "processout-js.network-issue"),
+      )
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).toHaveBeenCalledWith({ code: "invoice.not-capturable", message: "nope" })
+    })
+
+    it("network error without a response falls back to defaults", () => {
+      const { ns } = setupFinalizable({}, finalizable, (_m, _e, _d, _s, onError) => onError({}, undefined, "processout-js.network-issue"))
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).toHaveBeenCalledWith({
+        code: "processout-js.network-issue",
+        message: "Internal server error. Please contact support.",
+      })
+    })
+  })
+
+  describe("success view timeout", () => {
+    it("fires after autoDismissDuration seconds, not milliseconds", () => {
+      const { ns, emit } = setup()
+      const view = new ns.APMViewSuccess(null, null, { config: { success: true, state: "SUCCESS" } })
+      view.render()
+      vi.advanceTimersByTime(2999)
+      expect(emit).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(emit).toHaveBeenCalledTimes(1)
+      expect(emit.mock.calls[0][1].trigger).toBe("timeout")
+    })
+
+    it("uses manualDismissDuration seconds when requiresAction is set", () => {
+      const { ns, emit } = setup({
+        success: { enabled: true, autoDismissDuration: 3, manualDismissDuration: 60, requiresAction: true },
+      })
+      const view = new ns.APMViewSuccess(null, null, { config: { success: true, state: "SUCCESS" } })
+      view.render()
+      vi.advanceTimersByTime(59999)
+      expect(emit).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(emit).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // APMImpl is not loaded by the test loaders, so resetForNewInstance (called from its
+  // constructor right before the context is replaced) is tested directly.
+  describe("resetForNewInstance", () => {
+    const secondContext = (ns: Record<string, any>, apiRequest: any, invoiceId = "iv_other") => {
+      const emit = vi.fn()
+      ns.ContextImpl.instance.initialise({
+        flow: "authorization",
+        invoiceId,
+        gatewayConfigurationId: "gway_conf_other",
+        poClient: { apiRequest },
+        events: { emit },
+        logger: { error: vi.fn(), warn: vi.fn() },
+        confirmation: { requiresAction: false, timeout: 900 },
+        success: { enabled: true, autoDismissDuration: 3, manualDismissDuration: 60, requiresAction: false },
+      })
+      return emit
+    }
+
+    it("a scheduled poll does not fire after the reset", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+
+      ns.APIImpl.resetForNewInstance()
+      const otherRequest = vi.fn()
+      secondContext(ns, otherRequest)
+      vi.advanceTimersByTime(10000)
+
+      expect(apiRequest).not.toHaveBeenCalled()
+      expect(otherRequest).not.toHaveBeenCalled()
+    })
+
+    it("a scheduled network retry does not fire after the reset", () => {
+      const { ns, apiRequest } = setup()
+      apiRequest.mockImplementation((_m, _e, _d, _onSuccess, onError) =>
+        onError({ status: 0 }, undefined, "processout-js.network-issue"),
+      )
+      ns.APIImpl.initialise({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+
+      ns.APIImpl.resetForNewInstance()
+      const otherRequest = vi.fn()
+      secondContext(ns, otherRequest)
+      vi.advanceTimersByTime(10000)
+
+      expect(apiRequest).not.toHaveBeenCalled()
+      expect(otherRequest).not.toHaveBeenCalled()
+    })
+
+    it("a fresh initialise after the reset polls normally", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      ns.APIImpl.resetForNewInstance()
+
+      const otherRequest = vi.fn((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+      secondContext(ns, otherRequest)
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      expect(otherRequest).toHaveBeenCalledTimes(1)
+      expect(otherRequest.mock.calls[0][1]).toContain("iv_other")
+
+      vi.advanceTimersByTime(5000)
+      expect(otherRequest.mock.calls.length).toBeGreaterThan(1)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("finalize on the new context is rejected until an answer reports actions", () => {
+      const { ns } = setup({}, { success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"] })
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      ns.APIImpl.resetForNewInstance()
+
+      const otherRequest = vi.fn((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+      // Same invoice id, so only the reset (not the invoice binding) can reject the action
+      secondContext(ns, otherRequest, "iv_test")
+      const onDone = vi.fn()
+      const onError = vi.fn()
+      ns.APIImpl.finalize("CAPTURE", onDone, onError, ns.ContextImpl.context)
+
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      expect(otherRequest).not.toHaveBeenCalled()
+
+      otherRequest.mockImplementation((_m, _e, _d, onSuccess) =>
+        onSuccess({ success: true, state: "AUTHORIZED", available_actions: ["CAPTURE"] }),
+      )
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      otherRequest.mockClear()
+      const next = vi.fn()
+      ns.APIImpl.finalize("CAPTURE", vi.fn(), next, ns.ContextImpl.context)
+      expect(next).not.toHaveBeenCalled()
+      expect(otherRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("an old request still in flight does not poll or record actions after the reset", () => {
+      const { ns, apiRequest } = setup()
+      let oldOnSuccess: (response: Response) => void = () => {}
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => {
+        oldOnSuccess = onSuccess
+      })
+      ns.APIImpl.initialise({ onSuccess: vi.fn() })
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      apiRequest.mockClear()
+
+      ns.APIImpl.resetForNewInstance()
+      const otherRequest = vi.fn()
+      secondContext(ns, otherRequest, "iv_test")
+
+      oldOnSuccess({ success: true, state: "PENDING", available_actions: ["CAPTURE"] })
+      vi.advanceTimersByTime(10000)
+      expect(apiRequest).not.toHaveBeenCalled()
+      expect(otherRequest).not.toHaveBeenCalled()
+
+      const onDone = vi.fn()
+      const onError = vi.fn()
+      ns.APIImpl.finalize("CAPTURE", onDone, onError, ns.ContextImpl.context)
+      expect(onDone).not.toHaveBeenCalled()
+      expect(onError.mock.calls[0][0].code).toBe("processout-js.apm.action-not-available")
+      expect(otherRequest).not.toHaveBeenCalled()
     })
   })
 })

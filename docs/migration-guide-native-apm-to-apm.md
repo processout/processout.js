@@ -226,6 +226,8 @@ apm.on('pending-confirmed', () => {
 
 apm.on('success', (data) => {
   console.log('Payment successful, trigger:', data.trigger);
+  console.log('Payment state:', data.paymentState); // 'SUCCESS' | 'AUTHORIZED' | 'CUSTOMER_ACTIONS_COMPLETED'
+  console.log('Available actions:', data.availableActions); // e.g. ['CAPTURE'], may be absent
   // Set only when saveSource created a customer token, may be absent
   console.log('Saved customer token:', data.customerTokenId);
   apm.cleanUp(); // Important: clean up when done
@@ -253,6 +255,8 @@ apm.on('*', (event) => {
 
 The new API requires explicit cleanup to prevent memory leaks:
 
+Building a new APM widget stops the previous widget's polling and replaces its context, so use one widget at a time.
+
 ```javascript
 apm.on('success', () => {
   console.log('Payment completed successfully');
@@ -269,6 +273,51 @@ window.addEventListener('beforeunload', () => {
   apm.cleanUp();
 });
 ```
+
+## Manual Finalization
+
+Some payments are not completed by the widget alone and must be finalized by the merchant (authorize and/or capture).
+
+**States handled by `client.apm.authorization`:**
+- `AUTHORIZATION_PENDING`: treated like `PENDING` (polling, Pending view, same `confirmation.timeout`).
+- `AUTHORIZED` and `CUSTOMER_ACTIONS_COMPLETED`: the customer is done. The widget shows the Success view and emits `success`.
+
+**`success` payload:**
+
+| Field | Description |
+|-------|-------------|
+| `trigger` | `'user'`, `'timeout'` or `'immediate'` |
+| `paymentState` | `'SUCCESS'`, `'AUTHORIZED'` or `'CUSTOMER_ACTIONS_COMPLETED'` |
+| `availableActions` | Optional. Actions you can still run: `'AUTHORIZE'` and/or `'CAPTURE'` |
+| `customerTokenId` | Optional. Set when a customer token was created |
+
+**Finalizing:** `apm.authorize(onDone, onError)` and `apm.capture(onDone, onError)` are headless: they render nothing, emit no events, do not poll, and keep working after `cleanUp()`. They POST to `/invoices/{id}/authorize|capture` (with the client secret when set).
+
+```javascript
+apm.on('success', (data) => {
+  apm.cleanUp();
+  if (data.availableActions && data.availableActions.indexOf('CAPTURE') !== -1) {
+    apm.capture(
+      (result) => console.log(result.paymentState, result.availableActions, result.customerTokenId),
+      (failure) => console.error(failure.code, failure.message)
+    );
+  }
+});
+```
+
+- `onDone({ paymentState, availableActions?, customerTokenId? })`. `paymentState` is `'UNKNOWN'` when the answer has no `apm` payload.
+- `onError({ code, message })`. SDK guard codes:
+  - `processout-js.apm.finalization-not-supported`: tokenization flow.
+  - `processout-js.apm.action-not-available`: the action is not in the last `available_actions`.
+  - `processout-js.apm.finalization-in-progress`: another `authorize`/`capture` request is still in flight.
+  - `processout-js.apm.stale-instance`: a newer `APM` instance replaced this one, so it can no longer authorize or capture. Use the latest instance.
+
+**Limits:**
+- Only payments on APM sessions support finalization; others fail at the API.
+- The API rejects `/capture` from the browser when the invoice has `require_backend_capture`.
+- A result of `PENDING` or `AUTHORIZATION_PENDING` is returned as is. The SDK does not poll, so follow up via webhooks.
+
+**Fix:** `success.autoDismissDuration` and `success.manualDismissDuration` are seconds, as documented. Previously the Success view dismissed after N milliseconds; behaviour now matches the docs.
 
 ## Complete Migration Examples
 
