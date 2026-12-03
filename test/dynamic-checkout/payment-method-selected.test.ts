@@ -91,7 +91,7 @@ function selectRadio(element: FakeDomElement, checked = true) {
   radio.dispatchEvent({ type: "change" })
 }
 
-function createRegularPaymentMethods() {
+function createRegularPaymentMethods(paymentConfig = createPaymentConfig()) {
   // Their forms rely on the full SDK; the selection wiring lives in the constructor
   const noopElement = () => new FakeDomElement("div")
   ProcessOut.CardPaymentMethod.prototype.getChildrenElement = noopElement
@@ -100,7 +100,6 @@ function createRegularPaymentMethods() {
   ProcessOut.NativeApmPaymentMethod.prototype.getNativeApmWrapper = noopElement
 
   const processOutInstance = createProcessOutInstance()
-  const paymentConfig = createPaymentConfig()
   const args = [paymentConfig, {}, () => new FakeDomElement("div")]
 
   return {
@@ -119,24 +118,54 @@ function createRegularPaymentMethods() {
 }
 
 describe("DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent", () => {
-  it("dispatches payment_method_selected with the given details", () => {
-    ProcessOut.DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
-      payment_method_name: "card",
-      payment_method_display_name: "Visa •••• 4242",
-      payment_method_type: "card_customer_token",
-      invoice_id: "iv_test",
-      return_url: null,
-      customer_token_id: "tok_card",
-    })
+  const savedCard = {
+    payment_method_name: "card",
+    payment_method_display_name: "Visa •••• 4242",
+    payment_method_type: "card_customer_token",
+    customer_token_id: "tok_card",
+  }
+
+  it("dispatches payment_method_selected with the invoice details of the checkout", () => {
+    ProcessOut.DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+      createPaymentConfig(),
+      savedCard,
+    )
 
     expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
     expect(dispatchedEvents[0].detail).toEqual({
-      payment_method_name: "card",
-      payment_method_display_name: "Visa •••• 4242",
-      payment_method_type: "card_customer_token",
+      ...savedCard,
       invoice_id: "iv_test",
-      customer_token_id: "tok_card",
+      return_url: "https://merchant.test",
     })
+  })
+
+  it("skips a repeated selection only when asked to", () => {
+    const { dispatchPaymentMethodSelectedEvent } = ProcessOut.DynamicCheckoutEventsUtils
+    const paymentConfig = createPaymentConfig()
+
+    dispatchPaymentMethodSelectedEvent(paymentConfig, savedCard)
+    dispatchPaymentMethodSelectedEvent(paymentConfig, savedCard)
+    dispatchPaymentMethodSelectedEvent(paymentConfig, savedCard, { onlyIfChanged: true })
+    dispatchPaymentMethodSelectedEvent(
+      paymentConfig,
+      { ...savedCard, customer_token_id: "tok_other" },
+      { onlyIfChanged: true },
+    )
+
+    expect(getSelectedEvents().map(event => event.detail.customer_token_id)).toEqual([
+      "tok_card",
+      "tok_card",
+      "tok_other",
+    ])
+  })
+
+  it("keeps the selection state per checkout instance", () => {
+    const { dispatchPaymentMethodSelectedEvent } = ProcessOut.DynamicCheckoutEventsUtils
+
+    dispatchPaymentMethodSelectedEvent(createPaymentConfig(), savedCard, { onlyIfChanged: true })
+    dispatchPaymentMethodSelectedEvent(createPaymentConfig(), savedCard, { onlyIfChanged: true })
+
+    expect(getSelectedEvents()).toHaveLength(2)
   })
 })
 
@@ -204,13 +233,62 @@ describe("regular payment methods", () => {
     ])
   })
 
-  it("does not dispatch when a radio button gets unchecked or the expanded form is clicked", () => {
+  it("dispatches once while the buyer keeps interacting with the selected form", () => {
+    const { card } = createRegularPaymentMethods()
+
+    selectRadio(card.element)
+    card.element.dispatchEvent({ type: "click" })
+    card.element.dispatchEvent({ type: "focusin" })
+    card.element.dispatchEvent({ type: "click" })
+
+    expect(getSelectedEvents()).toHaveLength(1)
+  })
+
+  it("does not dispatch for interactions with a payment method that is not checked", () => {
     const { card } = createRegularPaymentMethods()
 
     selectRadio(card.element, false)
+    // A label click (or tabbing onto an unchecked radio) happens before it gets checked
     card.element.dispatchEvent({ type: "click" })
+    card.element.dispatchEvent({ type: "focusin" })
 
     expect(dispatchedEvents).toHaveLength(0)
+  })
+
+  it("dispatches for the sole, pre-checked payment method on the first interaction", () => {
+    const { card } = createRegularPaymentMethods()
+    // What DynamicCheckoutPaymentMethodsView does when there is a single regular method
+    card.element.querySelector(".dco-payment-method-button-radio-button")!.checked = true
+
+    expect(dispatchedEvents).toHaveLength(0)
+
+    card.element.dispatchEvent({ type: "focusin" })
+    card.element.dispatchEvent({ type: "click" })
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail.payment_method_name).toBe("card")
+  })
+
+  it("dispatches again when the buyer comes back to the card after dismissing Google Pay", () => {
+    const paymentConfig = createPaymentConfig()
+    const { card } = createRegularPaymentMethods(paymentConfig)
+    const googlePay = new ProcessOut.GooglePayClient(createProcessOutInstance(), paymentConfig)
+    // The dismissed payment sheet leaves the payment methods view (and the checked card) as it was
+    googlePay.makePayment = vi.fn()
+
+    selectRadio(card.element)
+    googlePay.handleButtonClick(
+      { id: "iv_test", payment_methods: [{ type: "googlepay", display: { name: "GPay" } }] },
+      () => ({}),
+    )
+    card.element.dispatchEvent({ type: "click" })
+    card.element.dispatchEvent({ type: "click" })
+
+    expect(getSelectedEvents().map(event => event.detail.payment_method_name)).toEqual([
+      "card",
+      "google_pay",
+      "card",
+    ])
   })
 })
 
@@ -266,6 +344,15 @@ describe("saved payment methods", () => {
       customer_token_id: "tok_apm",
     })
     expect(processOutInstance.handleAction).toHaveBeenCalledOnce()
+  })
+
+  it("dispatches on every click, since each one starts a payment", () => {
+    const { savedCard } = createSavedPaymentMethods()
+
+    savedCard.element.dispatchEvent({ type: "click" })
+    savedCard.element.dispatchEvent({ type: "click" })
+
+    expect(getSelectedEvents()).toHaveLength(2)
   })
 
   it("does not dispatch from the saved payment methods manager (delete mode)", () => {

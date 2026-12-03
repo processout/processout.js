@@ -75,14 +75,16 @@ module ProcessOut {
     }
 
     private setupEventListeners(wrapper: HTMLElement) {
-      this.onPaymentMethodSelected(() => {
-        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
-          payment_method_name: this.paymentMethodName,
-          payment_method_display_name: this.paymentMethodDisplayName,
-          payment_method_type: this.paymentMethodType,
-          invoice_id: this.paymentConfig.invoiceId,
-          return_url: this.paymentConfig.invoiceDetails.return_url || null,
-        })
+      this.onPaymentMethodInteraction(() => {
+        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+          this.paymentConfig,
+          {
+            payment_method_name: this.paymentMethodName,
+            payment_method_display_name: this.paymentMethodDisplayName,
+            payment_method_type: this.paymentMethodType,
+          },
+          { onlyIfChanged: true },
+        )
       })
 
       this.element.addEventListener("click", () => {

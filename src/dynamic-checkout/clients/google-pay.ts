@@ -125,12 +125,10 @@ module ProcessOut {
 
     private handleButtonClick(invoiceData: Invoice, getViewContainer: () => HTMLElement) {
       // Dispatched before the payment sheet opens so merchants know the selected method upfront
-      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent({
+      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(this.paymentConfig, {
         payment_method_name: "google_pay",
         payment_method_display_name: this.getGooglePayPaymentMethodName(invoiceData),
         payment_method_type: "googlepay",
-        invoice_id: this.paymentConfig.invoiceId,
-        return_url: this.paymentConfig.invoiceDetails.return_url || null,
       })
 
       this.makePayment(invoiceData, getViewContainer)
