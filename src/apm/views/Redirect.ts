@@ -13,6 +13,18 @@ module ProcessOut {
     private popupBlockedOverlayEl: HTMLElement | null = null
     private popupBlockedOverlayPage: APMPageImpl | null = null
 
+    /** Stops the payment polling that runs while the redirect tab is open. */
+    private stopRedirectPolling: (() => void) | null = null
+
+    /** Cancels the last poll that runs after the redirect tab was closed. */
+    private cancelLastRedirectCheck: (() => void) | null = null
+
+    /** Bumped when the last poll is cancelled, so an answer that still arrives is ignored. */
+    private lastCheckId = 0
+
+    /** True once the step is done (polling, last check or the redirect tab itself) and is being reloaded: clicks and late callbacks are ignored. */
+    private stepCompleted = false
+
     styles = css`
       .redirect-headless-loading {
         justify-content: center;
@@ -74,7 +86,75 @@ module ProcessOut {
       }
     }
 
+    protected componentWillUnmount(): void {
+      super.componentWillUnmount()
+      this.endRedirectPolling()
+      this.cancelLastCheck()
+    }
+
+    private cancelLastCheck() {
+      this.lastCheckId++
+      if (this.cancelLastRedirectCheck) {
+        this.cancelLastRedirectCheck()
+        this.cancelLastRedirectCheck = null
+      }
+    }
+
+    private endRedirectPolling() {
+      if (this.stopRedirectPolling) {
+        this.stopRedirectPolling()
+        this.stopRedirectPolling = null
+      }
+    }
+
+    private handleRedirectFailure(err: { message: string, code: string }) {
+      const redir = ContextImpl.context.redirect
+      const failure = {
+        message: err.message,
+        code: err.code,
+      }
+      const headless = redir && redir.enableHeadlessMode
+      if (headless) {
+        if (!this.headlessManualFallback && failure.code === 'customer.popup-blocked') {
+          this.headlessManualFallback = true
+          // popupBlockedOverlay: true (default) → mount SDK Pay button overlay on document.body,
+          //                               always visible regardless of container visibility.
+          // popupBlockedOverlay: false → suppress SDK overlay; merchant handles redirect-popup-blocked.
+          if (!redir || redir.popupBlockedOverlay !== false) {
+            this.showPopupBlockedFallbackOverlay()
+          }
+          // Always emit so merchants can provide their own UI if needed.
+          // retry() must be called from a real user-gesture handler.
+          ContextImpl.context.events.emit('redirect-popup-blocked', {
+            retry: this.handleRedirectClick.bind(this),
+          })
+          return
+        }
+        if (this.headlessManualFallback) {
+          ContextImpl.context.events.emit('failure', { failure })
+          return
+        }
+        const silentFailureView = !!(redir && redir.silentFailureView)
+        ContextImpl.context.page.criticalFailure(
+          {
+            title: 'Could not open payment',
+            code: failure.code,
+            message: failure.message,
+          },
+          { renderErrorView: !silentFailureView },
+        )
+        return
+      }
+      ContextImpl.context.events.emit('failure', { failure })
+    }
+
     handleRedirectClick() {
+      if (this.stepCompleted) {
+        // The step is being reloaded: a new redirect and polling chain would race with the reload
+        return
+      }
+      this.endRedirectPolling()
+      this.cancelLastCheck()
       ContextImpl.context.events.emit('redirect-initiated')
       const pm = this.props.config.payment_method
       const actionOptions = pm
@@ -87,53 +167,70 @@ module ProcessOut {
       if (redir && redir.actionOverlayMountParent != null) {
         actionOptions.overlayMountParent = redir.actionOverlayMountParent
       }
-      ContextImpl.context.poClient.handleAction(
+      const handler = ContextImpl.context.poClient.handleAction(
         this.props.config.redirect.url,
         () => {
+            this.endRedirectPolling()
+            this.cancelLastCheck()
+            if (this.stepCompleted) {
+              return
+            }
+            this.stepCompleted = true
             ContextImpl.context.events.emit('redirect-completed')
             ContextImpl.context.page.load(APIImpl.getCurrentStep)
         },
         (err) => {
-          const failure = {
-            message: err.message,
-            code: err.code,
+          this.endRedirectPolling()
+          if (this.stepCompleted) {
+            // The cancel comes from our own silent cancel after the polling completed the payment, or arrived late
+            return
           }
-          const headless = ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
-          if (headless) {
-            if (!this.headlessManualFallback && failure.code === 'customer.popup-blocked') {
-              this.headlessManualFallback = true
-              // popupBlockedOverlay: true (default) → mount SDK Pay button overlay on document.body,
-              //                               always visible regardless of container visibility.
-              // popupBlockedOverlay: false → suppress SDK overlay; merchant handles redirect-popup-blocked.
-              if (!redir || redir.popupBlockedOverlay !== false) {
-                this.showPopupBlockedFallbackOverlay()
-              }
-              // Always emit so merchants can provide their own UI if needed.
-              // retry() must be called from a real user-gesture handler.
-              ContextImpl.context.events.emit('redirect-popup-blocked', {
-                retry: this.handleRedirectClick.bind(this),
-              })
-              return
-            }
-            if (this.headlessManualFallback) {
-              ContextImpl.context.events.emit('failure', { failure })
-              return
-            }
-            const silentFailureView = !!(redir && redir.silentFailureView)
-            ContextImpl.context.page.criticalFailure(
+          const meta = err.metadata as { reason?: string } | undefined
+          if (err.code === 'customer.canceled' && meta && meta.reason === 'tab_closed') {
+            // The tab may have been closed after the payment finished elsewhere: look once before failing
+            this.cancelLastCheck()
+            const checkId = this.lastCheckId
+            this.cancelLastRedirectCheck = APIImpl.checkRedirectOnce(
+              { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
               {
-                title: 'Could not open payment',
-                code: failure.code,
-                message: failure.message,
+                onLeft: () => {
+                  if (checkId !== this.lastCheckId) {
+                    return
+                  }
+                  this.cancelLastRedirectCheck = null
+                  this.stepCompleted = true
+                  ContextImpl.context.events.emit('redirect-completed')
+                  ContextImpl.context.page.load(APIImpl.getCurrentStep)
+                },
+                onUnchanged: () => {
+                  if (checkId !== this.lastCheckId) {
+                    return
+                  }
+                  this.cancelLastRedirectCheck = null
+                  this.handleRedirectFailure(err)
+                },
               },
-              { renderErrorView: !silentFailureView },
             )
             return
           }
-          ContextImpl.context.events.emit('failure', { failure })
+          this.handleRedirectFailure(err)
         },
         actionOptions,
       )
+
+      // A blocked pop-up returns null (the error callback already ran): no polling then.
+      if (handler) {
+        this.stopRedirectPolling = APIImpl.pollRedirect(
+          { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
+          () => {
+            this.stopRedirectPolling = null
+            this.stepCompleted = true
+            handler.cancel({ silent: true })
+            ContextImpl.context.events.emit('redirect-completed')
+            ContextImpl.context.page.load(APIImpl.getCurrentStep)
+          },
+        )
+      }
     }
 
     render() {

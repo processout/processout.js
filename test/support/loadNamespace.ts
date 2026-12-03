@@ -252,7 +252,7 @@ export function loadActionHandler(): {
     return el
   }
   const documentShim = { createElement: makeElement, createEvent: () => ({ initEvent() {} }) }
-  const windowShim = { addEventListener() {}, dispatchEvent() {} }
+  const windowShim = { addEventListener() {}, dispatchEvent() {}, focus() {} }
   const translatorShim = { translateMessage: (_key: string, fallback: string) => fallback }
 
   const js = compile("src/processout/actionhandler.ts")
@@ -264,7 +264,8 @@ export function loadActionHandler(): {
     "window",
     "navigator",
     "Translator",
-    `${js}\nmodule.exports = ProcessOut;`,
+    // Stand-ins for the core SDK classes the handler uses at run time (listenEvents, errors).
+    `class MessageHub { constructor() {} }\nfunction Exception(code, message) { this.code = code; this.message = message; }\n${js}\nmodule.exports = ProcessOut;`,
   )
   run(moduleShim, moduleShim.exports, documentShim, windowShim, { userAgent: "" }, translatorShim)
   return { namespace: moduleShim.exports, createdElements }
@@ -310,6 +311,54 @@ export function loadApmApi(): Record<string, any> {
     removeItem: (key: string) => void store.delete(key),
   }
   // Delegate to the globals at call time so vitest fake timers are honoured.
+  const windowShim = {
+    location: { host: "merchant.test" },
+    setTimeout: (...args: [any, any]) => setTimeout(...args),
+    clearTimeout: (id: any) => clearTimeout(id),
+  }
+
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "sessionStorage",
+    `${js}\nmodule.exports = ProcessOut;`,
+  )
+  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim)
+  return moduleShim.exports
+}
+
+/**
+ * Load the APM context, storage, API client and the real redirect view (`src/apm/views/Redirect.ts`) and return
+ * their `ProcessOut` namespace. The view base class, UI helpers and `ActionHandlerOptions` are inert stand-ins, and
+ * `window` / `sessionStorage` are shimmed; tests stub `APIImpl.pollRedirect` where polling is not under test.
+ */
+export function loadApmRedirectView(): Record<string, any> {
+  const js = [
+    compile("src/apm/Context.ts"),
+    `const { ContextImpl } = ProcessOut;`,
+    compile("src/apm/Storage.ts"),
+    `const { storage } = ProcessOut;`,
+    `const COUNTRY_DICT = {};`,
+    compile("src/apm/API.ts"),
+    `const { APIImpl } = ProcessOut;`,
+    `const elements = { div: () => null };`,
+    `const css = () => "";`,
+    `class APMViewImpl { constructor(container, shadow, props) { this.props = props } componentWillUnmount() {} }`,
+    `class ActionHandlerOptions { constructor(gatewayName, gatewayLogo) { this.gatewayName = gatewayName; this.gatewayLogo = gatewayLogo } }`,
+    `const APMPageImpl = class {}, APMViewPopupBlockedFallback = class {};`,
+    `const Main = () => null, Button = () => null, CancelButton = () => null, Header = () => null, SubHeader = () => null;`,
+    `const Loader = () => null, page = () => null, formatCurrency = () => "";`,
+    compile("src/apm/views/Redirect.ts"),
+  ].join("\n")
+
+  const store = new Map<string, string>()
+  const sessionStorageShim = {
+    getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  }
   const windowShim = {
     location: { host: "merchant.test" },
     setTimeout: (...args: [any, any]) => setTimeout(...args),

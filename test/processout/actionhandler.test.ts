@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadActionHandler } from "../support/loadNamespace"
 
 const PASSKEY_PERMISSIONS = "payment *; publickey-credentials-get *; publickey-credentials-create *"
@@ -34,5 +34,53 @@ describe("ActionHandler iframe permissions", () => {
   it("creates no iframe for flows that leave the page", () => {
     expect(createdIframes("three-d-s-challenge-flow-no-iframe")).toHaveLength(0)
     expect(createdIframes("paypal")).toHaveLength(0)
+  })
+})
+
+describe("ActionHandler cancel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function startHandler() {
+    const { namespace } = loadActionHandler()
+    const { ActionHandler, ActionHandlerOptions } = namespace
+    const reportWarning = vi.fn()
+    const handler = new ActionHandler({ ...fakeInstance, telemetryClient: { reportWarning } }, new ActionHandlerOptions("paypal"))
+    const newWindow = { closed: false, close: vi.fn(() => (newWindow.closed = true)) }
+    handler.createNewWindow = () => ({ topLayer: null, newWindow })
+    handler.createNewTabOrWindow = () => ({ topLayer: null, newWindow })
+    handler.listenEvents = () => {}
+    const success = vi.fn()
+    const error = vi.fn()
+    handler.handle("https://pay.example", success, error)
+    return { handler, newWindow, success, error, reportWarning }
+  }
+
+  it("silent cancel closes the tab without error, success or telemetry", () => {
+    const { handler, newWindow, success, error, reportWarning } = startHandler()
+    handler.cancel({ silent: true })
+    vi.advanceTimersByTime(500)
+    expect(newWindow.close).toHaveBeenCalled()
+    vi.advanceTimersByTime(5000)
+    expect(error).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(reportWarning).not.toHaveBeenCalled()
+  })
+
+  it("plain cancel still reports customer.canceled and a telemetry warning", () => {
+    const { handler, newWindow, success, error, reportWarning } = startHandler()
+    handler.cancel()
+    vi.advanceTimersByTime(500)
+    expect(newWindow.close).toHaveBeenCalled()
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0][0].code).toBe("customer.canceled")
+    expect(success).not.toHaveBeenCalled()
+    expect(reportWarning).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "isCanceled = true inside timer function" }),
+    )
   })
 })

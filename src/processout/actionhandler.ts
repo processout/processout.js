@@ -190,6 +190,13 @@ module ProcessOut {
         protected canceled = false;
 
         /**
+         * Defines whether the cancel was requested silently, i.e. the tab is
+         * closed without reporting an error or telemetry
+         * @type {boolean}
+         */
+        protected silentCancel = false;
+
+        /**
          * IFrame wrapper to be used instead of a new tab to handle the
          * given customer action
          * @type {HTMLElement}
@@ -351,6 +358,10 @@ module ProcessOut {
                   clearInterval(timer)
                   timer = null
                   newWindow.close()
+                  if (t.silentCancel) {
+                    refocus()
+                    return
+                  }
                   error(new Exception("customer.canceled"))
 
                   telemetryClient.reportWarning({
@@ -608,10 +619,13 @@ module ProcessOut {
 
         /**
          * Cancel any ongoing action
+         * @param {{silent?: boolean}} options silent closes the window without
+         * reporting an error or telemetry
          * @return {void}
          */
-        public cancel(): void {
+        public cancel(options?: { silent?: boolean }): void {
             this.canceled = true;
+            this.silentCancel = !!(options && options.silent);
         }
 
         /**
