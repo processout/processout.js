@@ -48,8 +48,12 @@ module ProcessOut {
   const SAFARI_TOKEN = /Safari\//
 
   export class DynamicCheckoutOpenerLossUtils {
-    static markRedirectUrl(url: string): string {
-      if (!url) {
+    /**
+     * Adds the Dynamic Checkout marker to the APM redirect URL, only in `on` mode: checkout then shows the close-this-tab
+     * landing and applies the token server-side, which would change the PSP tab for shoppers in `off` and `shadow` mode.
+     */
+    static markRedirectUrl(url: string, mode?: string): string {
+      if (!url || DynamicCheckoutOpenerLossUtils.getMode(mode) !== "on") {
         return url
       }
       return url + (url.indexOf("?") === -1 ? "?" : "&") + DYNAMIC_CHECKOUT_FLOW_QUERY
@@ -149,6 +153,24 @@ module ProcessOut {
         return "cancel"
       }
       return verdict === "severed_link" ? "opener_loss" : "confirm_close"
+    }
+
+    /**
+     * Shared by the APM handlers. Must run first in the handleAction error callback, like isOpenerLoss.
+     * Calls showPending and returns true when DC shows pending instead of cancelled.
+     */
+    static handleTabClosed(
+      processOutInstance: ProcessOut,
+      error: Exception,
+      context: OpenerLossContext,
+      showPending: () => void,
+      doc: Document = document,
+    ): boolean {
+      if (!DynamicCheckoutOpenerLossUtils.isOpenerLoss(processOutInstance, error, context, doc)) {
+        return false
+      }
+      showPending()
+      return true
     }
 
     private static report(

@@ -107,6 +107,7 @@ module ProcessOut {
         Object.keys(additionalData).length > 0
           ? this.processOutInstance.appendAdditionalDataToUrl(apm.redirect_url, additionalData)
           : apm.redirect_url,
+        apm.opener_loss_handling,
       )
 
       DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({

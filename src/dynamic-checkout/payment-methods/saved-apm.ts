@@ -80,6 +80,7 @@ module ProcessOut {
                 additionalData,
               )
             : apm_customer_token.redirect_url,
+          apm_customer_token.opener_loss_handling,
         )
 
         DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({
