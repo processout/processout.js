@@ -198,7 +198,45 @@ describe("DynamicCheckoutOpenerLossUtils.markRedirectUrl", () => {
       "https://checkout.processout.com/proj_1/iv_1/redirect/gway_conf_1?additional_data[a]=b&po_flow=dynamic-checkout",
     ],
     ["", ""],
-  ])("marks %s", (input, expected) => {
-    expect(OpenerLoss.markRedirectUrl(input)).toBe(expected)
+  ])("marks %s in on mode", (input, expected) => {
+    expect(OpenerLoss.markRedirectUrl(input, "on")).toBe(expected)
   })
+
+  // checkout shows the close-this-tab landing and applies the token for marked redirects, so off and shadow must not mark them
+  it.each([["off"], ["shadow"], [undefined], ["unexpected"]])(
+    "doesn't mark the URL in %s mode",
+    mode => {
+      const url = "https://checkout.processout.com/proj_1/iv_1/redirect/gway_conf_1"
+
+      expect(OpenerLoss.markRedirectUrl(url, mode)).toBe(url)
+    },
+  )
+})
+
+describe("DynamicCheckoutOpenerLossUtils.handleTabClosed", () => {
+  const context = { gatewayName: "mercadopagomxcashinaccount", invoiceId: "iv_test" }
+
+  it.each([
+    // mode, hasFocus, visibility, expected pending
+    ["on", false, "hidden", true],
+    ["on", true, "visible", false],
+    ["shadow", false, "hidden", false],
+    ["off", false, "hidden", false],
+  ])(
+    "mode=%s hasFocus=%s visibility=%s -> pending=%s",
+    (mode, hasFocus, visibilityState, expectedPending) => {
+      const showPending = vi.fn()
+
+      const handled = OpenerLoss.handleTabClosed(
+        fakeProcessOut(),
+        tabClosed,
+        { ...context, mode },
+        showPending,
+        fakeDocument(hasFocus, visibilityState),
+      )
+
+      expect(handled).toBe(expectedPending)
+      expect(showPending).toHaveBeenCalledTimes(expectedPending ? 1 : 0)
+    },
+  )
 })

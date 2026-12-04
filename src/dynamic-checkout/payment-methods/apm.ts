@@ -106,6 +106,7 @@ module ProcessOut {
         Object.keys(additionalData).length > 0
           ? this.processOutInstance.appendAdditionalDataToUrl(apm.redirect_url, additionalData)
           : apm.redirect_url,
+        apm.opener_loss_handling,
       )
 
       DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({
@@ -465,7 +466,7 @@ module ProcessOut {
      */
     private handleOpenerLoss(error: Exception, actionStartedAt: number): boolean {
       const { apm } = this.paymentMethod
-      const isOpenerLoss = DynamicCheckoutOpenerLossUtils.isOpenerLoss(
+      return DynamicCheckoutOpenerLossUtils.handleTabClosed(
         this.processOutInstance,
         error,
         {
@@ -474,15 +475,12 @@ module ProcessOut {
           invoiceId: this.paymentConfig.invoiceId,
           actionStartedAt,
         },
+        () =>
+          this.resetContainerHtml().appendChild(
+            new DynamicCheckoutPaymentPendingView(this.processOutInstance, this.paymentConfig)
+              .element,
+          ),
       )
-      if (!isOpenerLoss) {
-        return false
-      }
-
-      this.resetContainerHtml().appendChild(
-        new DynamicCheckoutPaymentPendingView(this.processOutInstance, this.paymentConfig).element,
-      )
-      return true
     }
 
     private getChildrenElement() {
