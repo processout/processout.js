@@ -325,6 +325,8 @@ export function loadOpenerLossFlow(): DynamicCheckoutNamespace {
     viewStub("DynamicCheckoutInvoiceLoadingView"),
     compile("src/dynamic-checkout/utils/transaction-poller.ts"),
     `const { DynamicCheckoutTransactionPoller } = ProcessOut;`,
+    compile("src/dynamic-checkout/utils/opener-loss.ts"),
+    `const { DynamicCheckoutOpenerLossUtils } = ProcessOut;`,
     compile("src/dynamic-checkout/utils/opener-loss-flow.ts"),
   ])
 }

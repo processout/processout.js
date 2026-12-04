@@ -155,24 +155,6 @@ module ProcessOut {
       return verdict === "severed_link" ? "opener_loss" : "confirm_close"
     }
 
-    /**
-     * Shared by the APM handlers. Must run first in the handleAction error callback, like isOpenerLoss.
-     * Calls showPending and returns true when DC shows pending instead of cancelled.
-     */
-    static handleTabClosed(
-      processOutInstance: ProcessOut,
-      error: Exception,
-      context: OpenerLossContext,
-      showPending: () => void,
-      doc: Document = document,
-    ): boolean {
-      if (!DynamicCheckoutOpenerLossUtils.isOpenerLoss(processOutInstance, error, context, doc)) {
-        return false
-      }
-      showPending()
-      return true
-    }
-
     private static report(
       processOutInstance: ProcessOut,
       context: OpenerLossContext,

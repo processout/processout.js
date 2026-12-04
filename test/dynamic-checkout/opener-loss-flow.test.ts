@@ -32,7 +32,12 @@ afterEach(() => {
 
 function createFlow(
   statuses: string[],
-  options: { showStatusMessage?: boolean; respond?: boolean; requestFails?: boolean } = {},
+  options: {
+    showStatusMessage?: boolean
+    respond?: boolean
+    requestFails?: boolean
+    actionStartedAt?: number
+  } = {},
 ) {
   const shownViews: any[] = []
   const container = { appendChild: (element: any) => shownViews.push(element) }
@@ -57,17 +62,23 @@ function createFlow(
     showStatusMessage: options.showStatusMessage ?? true,
     invoiceDetails: { return_url: "https://merchant.test/return" },
   }
-  const flow = new ProcessOut.DynamicCheckoutOpenerLossFlow({
-    processOutInstance: { apiRequest },
+  const telemetryReport = vi.fn()
+  const flowOptions = {
+    processOutInstance: { apiRequest, telemetryClient: { report: telemetryReport } },
     paymentConfig,
     resetContainerHtml: () => container,
     gatewayName: "mercadopagomxcashinaccount",
     paymentMethodDisplayName: "Mercado Pago",
-  })
+    actionStartedAt: options.actionStartedAt,
+  }
+  const flow = new ProcessOut.DynamicCheckoutOpenerLossFlow(flowOptions)
 
   return {
     flow,
+    flowOptions,
     apiRequest,
+    telemetryReport,
+    outcomes: () => telemetryReport.mock.calls.map(([report]) => report.data),
     shownViews: () => shownViews.map(element => element.view),
     respondNow: () => pendingResponses.splice(0).forEach(respond => respond()),
   }
@@ -158,7 +169,7 @@ describe("DynamicCheckoutOpenerLossFlow", () => {
     ])
   })
 
-  it("Cancel stops polling and emits payment_cancelled with tab_closed", () => {
+  it("Cancel stops polling, checks the transaction once and emits payment_cancelled with tab_closed", () => {
     const { flow, apiRequest, shownViews } = createFlow(["waiting"])
 
     flow.start()
@@ -167,14 +178,29 @@ describe("DynamicCheckoutOpenerLossFlow", () => {
     onCancel()
     vi.advanceTimersByTime(INTERVAL_MS * 5)
 
-    expect(apiRequest).toHaveBeenCalledOnce()
+    expect(apiRequest).toHaveBeenCalledTimes(2)
     expect(shownViews()).toEqual([
       "DynamicCheckoutPaymentAwaitingConfirmationView",
+      "DynamicCheckoutInvoiceLoadingView",
       "DynamicCheckoutPaymentCancelledView",
     ])
     expect(dispatchedEvents).toEqual([
       { type: PAYMENT_CANCELLED, detail: { ...eventBase, tab_closed: true } },
     ])
+  })
+
+  it("Cancel emits payment_success when the payment completed since the last poll", () => {
+    const { flow, shownViews } = createFlow(["waiting", "completed"])
+
+    flow.start()
+    flow["view"].args[2]()
+
+    expect(shownViews()).toEqual([
+      "DynamicCheckoutPaymentAwaitingConfirmationView",
+      "DynamicCheckoutInvoiceLoadingView",
+      "DynamicCheckoutPaymentSuccessView",
+    ])
+    expect(dispatchedEvents.map(event => event.type)).toEqual([PAYMENT_SUCCESS])
   })
 
   it("ignores Cancel on the awaiting view left for the merchant redirect after success", () => {
@@ -314,5 +340,137 @@ describe("DynamicCheckoutOpenerLossFlow", () => {
     const { flow } = createFlow(["waiting"])
 
     expect(flow.takeOver()).toBe(false)
+  })
+
+  describe("outcome telemetry", () => {
+    it.each([
+      ["success", ["completed"], 0, "polling"],
+      ["failure", ["failed"], 0, "polling"],
+      ["timeout", ["waiting"], TIMEOUT_MS + INTERVAL_MS, "polling"],
+    ])("reports %s once when polling ends", (outcome, statuses, advanceMs, trigger) => {
+      const { flow, outcomes } = createFlow(statuses, { actionStartedAt: Date.now() - 1000 })
+
+      flow.start()
+      vi.advanceTimersByTime(advanceMs)
+      vi.advanceTimersByTime(INTERVAL_MS * 5)
+
+      expect(outcomes()).toEqual([
+        expect.objectContaining({
+          outcome,
+          trigger,
+          gateway_name: "mercadopagomxcashinaccount",
+        }),
+      ])
+      expect(outcomes()[0].ms_since_action_start).toBeGreaterThanOrEqual(1000)
+    })
+
+    it("reports the transaction status and the trigger of a check after Cancel", () => {
+      const { flow, outcomes } = createFlow(["waiting"])
+
+      flow.start()
+      flow["view"].args[2]()
+
+      expect(outcomes()).toEqual([
+        expect.objectContaining({
+          outcome: "cancelled",
+          trigger: "cancel_check",
+          transaction_status: "waiting",
+        }),
+      ])
+    })
+
+    it("reports a cancelled close check after a real close", () => {
+      const { flow, outcomes } = createFlow(["failed"])
+
+      flow.confirmClose()
+
+      expect(outcomes()).toEqual([
+        expect.objectContaining({ outcome: "cancelled", trigger: "close_check" }),
+      ])
+    })
+
+    it("reports superseded when the normal flow takes over while polling", () => {
+      const { flow, outcomes } = createFlow(["waiting"])
+
+      flow.start()
+      flow.takeOver()
+
+      expect(outcomes()).toEqual([expect.objectContaining({ outcome: "superseded" })])
+    })
+
+    it("reports nothing more after takeOver once an outcome was reported", () => {
+      const { flow, outcomes } = createFlow(["completed"])
+
+      flow.start()
+      flow.takeOver()
+
+      expect(outcomes().map(data => data.outcome)).toEqual(["success"])
+    })
+  })
+
+  describe("handleTabClosed()", () => {
+    const tabClosed = { code: "customer.canceled", metadata: { reason: "tab_closed" } }
+
+    function stubPage(hasFocus: boolean, visibilityState: string) {
+      vi.stubGlobal("document", {
+        visibilityState,
+        hasFocus: () => hasFocus,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        body: { contains: () => true },
+      })
+    }
+
+    it.each([["off"], [undefined], ["shadow"]])(
+      "returns null and checks nothing in %s mode",
+      mode => {
+        stubPage(false, "hidden")
+        const { flowOptions, apiRequest } = createFlow(["waiting"])
+
+        expect(
+          ProcessOut.DynamicCheckoutOpenerLossFlow.handleTabClosed(tabClosed, mode, flowOptions),
+        ).toBeNull()
+        expect(apiRequest).not.toHaveBeenCalled()
+      },
+    )
+
+    it("starts polling for a lost opener in on mode", () => {
+      stubPage(false, "hidden")
+      const { flowOptions, shownViews } = createFlow(["waiting"])
+
+      const flow = ProcessOut.DynamicCheckoutOpenerLossFlow.handleTabClosed(
+        tabClosed,
+        "on",
+        flowOptions,
+      )
+
+      expect(flow).not.toBeNull()
+      expect(shownViews()).toEqual(["DynamicCheckoutPaymentAwaitingConfirmationView"])
+    })
+
+    it("checks the transaction once after a real close in on mode", () => {
+      stubPage(true, "visible")
+      const { flowOptions, shownViews } = createFlow(["completed"])
+
+      ProcessOut.DynamicCheckoutOpenerLossFlow.handleTabClosed(tabClosed, "on", flowOptions)
+
+      expect(shownViews()).toEqual([
+        "DynamicCheckoutInvoiceLoadingView",
+        "DynamicCheckoutPaymentSuccessView",
+      ])
+    })
+
+    it("returns null for a cancel that isn't a closed tab", () => {
+      stubPage(false, "hidden")
+      const { flowOptions } = createFlow(["waiting"])
+
+      expect(
+        ProcessOut.DynamicCheckoutOpenerLossFlow.handleTabClosed(
+          { code: "customer.canceled" },
+          "on",
+          flowOptions,
+        ),
+      ).toBeNull()
+    })
   })
 })

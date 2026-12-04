@@ -246,31 +246,3 @@ describe("DynamicCheckoutOpenerLossUtils.markRedirectUrl", () => {
     },
   )
 })
-
-describe("DynamicCheckoutOpenerLossUtils.handleTabClosed", () => {
-  const context = { gatewayName: "mercadopagomxcashinaccount", invoiceId: "iv_test" }
-
-  it.each([
-    // mode, hasFocus, visibility, expected pending
-    ["on", false, "hidden", true],
-    ["on", true, "visible", false],
-    ["shadow", false, "hidden", false],
-    ["off", false, "hidden", false],
-  ])(
-    "mode=%s hasFocus=%s visibility=%s -> pending=%s",
-    (mode, hasFocus, visibilityState, expectedPending) => {
-      const showPending = vi.fn()
-
-      const handled = OpenerLoss.handleTabClosed(
-        fakeProcessOut(),
-        tabClosed,
-        { ...context, mode },
-        showPending,
-        fakeDocument(hasFocus, visibilityState),
-      )
-
-      expect(handled).toBe(expectedPending)
-      expect(showPending).toHaveBeenCalledTimes(expectedPending ? 1 : 0)
-    },
-  )
-})

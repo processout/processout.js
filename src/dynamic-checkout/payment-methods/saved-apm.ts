@@ -248,34 +248,20 @@ module ProcessOut {
      */
     private handleOpenerLoss(error: Exception, actionStartedAt: number): boolean {
       const { apm_customer_token } = this.paymentMethod
-      const handling = DynamicCheckoutOpenerLossUtils.getTabClosedHandling(
-        this.processOutInstance,
+      this.openerLossFlow = DynamicCheckoutOpenerLossFlow.handleTabClosed(
         error,
+        apm_customer_token.opener_loss_handling,
         {
-          mode: apm_customer_token.opener_loss_handling,
+          processOutInstance: this.processOutInstance,
+          paymentConfig: this.paymentConfig,
+          resetContainerHtml: this.resetContainerHtml,
           gatewayName: apm_customer_token.gateway_name,
-          invoiceId: this.paymentConfig.invoiceId,
+          paymentMethodDisplayName: this.paymentMethodDisplayName,
+          customerTokenId: apm_customer_token.customer_token_id,
           actionStartedAt,
         },
       )
-      if (handling === "cancel") {
-        return false
-      }
-
-      this.openerLossFlow = new DynamicCheckoutOpenerLossFlow({
-        processOutInstance: this.processOutInstance,
-        paymentConfig: this.paymentConfig,
-        resetContainerHtml: this.resetContainerHtml,
-        gatewayName: apm_customer_token.gateway_name,
-        paymentMethodDisplayName: this.paymentMethodDisplayName,
-        customerTokenId: apm_customer_token.customer_token_id,
-      })
-      if (handling === "opener_loss") {
-        this.openerLossFlow.start()
-      } else {
-        this.openerLossFlow.confirmClose()
-      }
-      return true
+      return !!this.openerLossFlow
     }
 
     private resetOpenerLossFlow() {

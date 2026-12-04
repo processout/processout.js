@@ -2,6 +2,13 @@ module ProcessOut {
   export const OPENER_LOSS_PENDING_REASON = "opener_isolated"
   // apiRequest has no XHR timeout: without an answer by then, the close check falls back to "payment cancelled".
   export const OPENER_LOSS_CLOSE_CHECK_TIMEOUT_MS = 10 * 1000
+  const OPENER_LOSS_OUTCOME_TELEMETRY_MESSAGE = "dynamic checkout opener loss outcome"
+
+  // How the flow ended: the outcome DC reported, or "superseded" when the normal flow returned a result after all
+  // or the shopper started a new attempt.
+  type OpenerLossOutcome = "success" | "failure" | "timeout" | "cancelled" | "superseded"
+  // What decided the outcome: polling after a lost opener, the status check after a real close, or after Cancel.
+  type OpenerLossOutcomeTrigger = "polling" | "close_check" | "cancel_check"
 
   export type DynamicCheckoutOpenerLossFlowOptions = {
     processOutInstance: ProcessOut
@@ -10,6 +17,7 @@ module ProcessOut {
     gatewayName: string
     paymentMethodDisplayName: string
     customerTokenId?: string
+    actionStartedAt?: number
   }
 
   /**
@@ -24,9 +32,44 @@ module ProcessOut {
     private closeCheckPending = false
     private closeCheckTimer: number | null = null
     private closeCheckReported = false
+    private trigger: OpenerLossOutcomeTrigger = "polling"
+    private outcomeReported = false
 
     constructor(options: DynamicCheckoutOpenerLossFlowOptions) {
       this.options = options
+    }
+
+    /**
+     * Shared by the APM handlers. Must run first in the handleAction error callback: PO.js refocuses the window
+     * right after it. Returns the flow that took over (pending for a lost opener, or a status check before
+     * "payment cancelled" for a real close, `on` mode only), or null when DC reports "payment cancelled" as today.
+     */
+    public static handleTabClosed(
+      error: Exception,
+      mode: string | undefined,
+      options: DynamicCheckoutOpenerLossFlowOptions,
+    ): DynamicCheckoutOpenerLossFlow | null {
+      const handling = DynamicCheckoutOpenerLossUtils.getTabClosedHandling(
+        options.processOutInstance,
+        error,
+        {
+          mode,
+          gatewayName: options.gatewayName,
+          invoiceId: options.paymentConfig.invoiceId,
+          actionStartedAt: options.actionStartedAt,
+        },
+      )
+      if (handling === "cancel") {
+        return null
+      }
+
+      const flow = new DynamicCheckoutOpenerLossFlow(options)
+      if (handling === "opener_loss") {
+        flow.start()
+      } else {
+        flow.confirmClose()
+      }
+      return flow
     }
 
     public start() {
@@ -56,6 +99,11 @@ module ProcessOut {
      * Success → the same views and event as polling; anything else, or a request error → "payment cancelled".
      */
     public confirmClose() {
+      this.trigger = "close_check"
+      this.checkTransactionOnce()
+    }
+
+    private checkTransactionOnce() {
       const { processOutInstance, paymentConfig } = this.options
 
       this.view = new DynamicCheckoutInvoiceLoadingView(paymentConfig.locale).element
@@ -88,6 +136,7 @@ module ProcessOut {
       if (this.closeCheckPending) {
         this.closeCheckPending = false
         this.clearCloseCheckTimer()
+        this.reportOutcome("superseded")
         return false
       }
       if (!this.poller) {
@@ -95,6 +144,9 @@ module ProcessOut {
       }
       const alreadyResolved = this.poller.isFinished()
       this.poller.stop()
+      if (!alreadyResolved) {
+        this.reportOutcome("superseded")
+      }
       return alreadyResolved
     }
 
@@ -112,17 +164,19 @@ module ProcessOut {
       if (transaction && DynamicCheckoutTransactionPoller.isSuccessfulStatus(transaction.status)) {
         this.showSuccess(transaction)
       } else {
-        this.showCancelled()
+        this.showCancelled(transaction)
       }
     }
 
     // The awaiting view stays mounted after success when the merchant redirects, so Cancel must not report a second outcome.
+    // A payment can complete between two polls, so Cancel checks the transaction once, like after a real close.
     private cancel() {
       if (this.poller.isFinished()) {
         return
       }
       this.poller.stop()
-      this.showCancelled()
+      this.trigger = "cancel_check"
+      this.checkTransactionOnce()
     }
 
     private clearCloseCheckTimer() {
@@ -132,7 +186,8 @@ module ProcessOut {
       }
     }
 
-    private showCancelled() {
+    private showCancelled(transaction?: PolledTransaction | null) {
+      this.reportOutcome("cancelled", transaction)
       this.options
         .resetContainerHtml()
         .appendChild(
@@ -150,6 +205,7 @@ module ProcessOut {
 
     private showSuccess(transaction: PolledTransaction) {
       const { processOutInstance, paymentConfig } = this.options
+      this.reportOutcome("success", transaction)
 
       if (paymentConfig.showStatusMessage) {
         this.options
@@ -174,6 +230,7 @@ module ProcessOut {
 
     private showFailure(transaction: PolledTransaction) {
       const { processOutInstance, paymentConfig } = this.options
+      this.reportOutcome("failure", transaction)
 
       this.options
         .resetContainerHtml()
@@ -195,6 +252,7 @@ module ProcessOut {
     }
 
     private showTimeout() {
+      this.reportOutcome("timeout")
       this.options
         .resetContainerHtml()
         .appendChild(
@@ -210,6 +268,37 @@ module ProcessOut {
         reason: OPENER_LOSS_PENDING_REASON,
         timeout: true,
       })
+    }
+
+    // One report per flow, so the shadow/on verdict telemetry can be followed to how the payment ended.
+    private reportOutcome(outcome: OpenerLossOutcome, transaction?: PolledTransaction | null) {
+      if (this.outcomeReported) {
+        return
+      }
+      this.outcomeReported = true
+
+      const { processOutInstance, paymentConfig, actionStartedAt } = this.options
+      if (!processOutInstance.telemetryClient) {
+        return
+      }
+      processOutInstance.telemetryClient.report(
+        {
+          host: typeof window !== "undefined" && window.location ? window.location.host : "",
+          fileName: "dynamic-checkout/utils/opener-loss-flow.ts",
+          lineNumber: 0,
+          message: OPENER_LOSS_OUTCOME_TELEMETRY_MESSAGE,
+          category: "dynamic-checkout",
+          invoiceId: paymentConfig.invoiceId,
+          data: {
+            outcome: outcome,
+            trigger: this.trigger,
+            gateway_name: this.options.gatewayName,
+            transaction_status: transaction ? transaction.status : null,
+            ms_since_action_start: actionStartedAt ? Date.now() - actionStartedAt : null,
+          },
+        },
+        "info",
+      )
     }
 
     private getEventBase() {
