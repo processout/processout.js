@@ -139,6 +139,40 @@ describe("DynamicCheckoutOpenerLossUtils.isOpenerLoss", () => {
   })
 })
 
+describe("DynamicCheckoutOpenerLossUtils.getTabClosedHandling", () => {
+  const context = { gatewayName: "mercadopagomxcashinaccount", invoiceId: "iv_test" }
+
+  it.each([
+    // mode, hasFocus, visibility, expected handling
+    ["off", true, "visible", "cancel"],
+    ["off", false, "hidden", "cancel"],
+    ["shadow", true, "visible", "cancel"],
+    ["shadow", false, "hidden", "cancel"],
+    ["on", false, "hidden", "opener_loss"],
+    ["on", true, "visible", "confirm_close"],
+  ])("mode=%s hasFocus=%s visibility=%s -> %s", (mode, hasFocus, visibilityState, expected) => {
+    const handling = OpenerLoss.getTabClosedHandling(
+      fakeProcessOut(),
+      tabClosed,
+      { ...context, mode },
+      fakeDocument(hasFocus, visibilityState),
+    )
+
+    expect(handling).toBe(expected)
+  })
+
+  it("cancels a cancel that isn't a closed tab, even in on mode", () => {
+    const handling = OpenerLoss.getTabClosedHandling(
+      fakeProcessOut(),
+      overlayCancel,
+      { ...context, mode: "on" },
+      fakeDocument(true, "visible"),
+    )
+
+    expect(handling).toBe("cancel")
+  })
+})
+
 describe("DynamicCheckoutOpenerLossUtils.getInAppBrowser", () => {
   it.each([
     [
@@ -209,34 +243,6 @@ describe("DynamicCheckoutOpenerLossUtils.markRedirectUrl", () => {
       const url = "https://checkout.processout.com/proj_1/iv_1/redirect/gway_conf_1"
 
       expect(OpenerLoss.markRedirectUrl(url, mode)).toBe(url)
-    },
-  )
-})
-
-describe("DynamicCheckoutOpenerLossUtils.handleTabClosed", () => {
-  const context = { gatewayName: "mercadopagomxcashinaccount", invoiceId: "iv_test" }
-
-  it.each([
-    // mode, hasFocus, visibility, expected pending
-    ["on", false, "hidden", true],
-    ["on", true, "visible", false],
-    ["shadow", false, "hidden", false],
-    ["off", false, "hidden", false],
-  ])(
-    "mode=%s hasFocus=%s visibility=%s -> pending=%s",
-    (mode, hasFocus, visibilityState, expectedPending) => {
-      const showPending = vi.fn()
-
-      const handled = OpenerLoss.handleTabClosed(
-        fakeProcessOut(),
-        tabClosed,
-        { ...context, mode },
-        showPending,
-        fakeDocument(hasFocus, visibilityState),
-      )
-
-      expect(handled).toBe(expectedPending)
-      expect(showPending).toHaveBeenCalledTimes(expectedPending ? 1 : 0)
     },
   )
 })
