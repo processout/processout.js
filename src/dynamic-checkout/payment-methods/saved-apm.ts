@@ -8,6 +8,7 @@ module ProcessOut {
     private paymentMethodDisplayName: string
     private displayOverride: DynamicCheckoutPaymentMethodOverride
     private resetContainerHtml: () => HTMLElement
+    private openerLossFlow: DynamicCheckoutOpenerLossFlow | null = null
 
     constructor(
       processOutInstance: ProcessOut,
@@ -72,12 +73,15 @@ module ProcessOut {
           apm_customer_token.gateway_name,
         )
 
-        const redirectUrl = Object.keys(additionalData).length > 0
-          ? this.processOutInstance.appendAdditionalDataToUrl(
-              apm_customer_token.redirect_url,
-              additionalData,
-            )
-          : apm_customer_token.redirect_url
+        const redirectUrl = DynamicCheckoutOpenerLossUtils.markRedirectUrl(
+          Object.keys(additionalData).length > 0
+            ? this.processOutInstance.appendAdditionalDataToUrl(
+                apm_customer_token.redirect_url,
+                additionalData,
+              )
+            : apm_customer_token.redirect_url,
+          apm_customer_token.opener_loss_handling,
+        )
 
         DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({
           payment_method_name: apm_customer_token.gateway_name,
@@ -87,9 +91,16 @@ module ProcessOut {
           customer_token_id: apm_customer_token.customer_token_id,
         })
 
+        this.resetOpenerLossFlow()
+
+        const actionStartedAt = Date.now()
         return this.processOutInstance.handleAction(
           redirectUrl,
           paymentToken => {
+            if (this.isOpenerLossResolved()) {
+              return
+            }
+
             this.processOutInstance.makeCardPayment(
               invoiceId,
               paymentToken,
@@ -168,6 +179,10 @@ module ProcessOut {
             )
           },
           error => {
+            if (this.isOpenerLossResolved() || this.handleOpenerLoss(error, actionStartedAt)) {
+              return
+            }
+
             if (error.code === "customer.canceled") {
               this.resetContainerHtml().appendChild(
                 new DynamicCheckoutPaymentCancelledView(
@@ -224,6 +239,41 @@ module ProcessOut {
         requestOptions,
         this.handlePaymentPending.bind(this),
       )
+    }
+
+    /**
+     * Must run first in the handleAction error callback: PO.js refocuses the window right after it.
+     * Returns true when the opener-loss flow took over: pending for a lost opener, or a status check before
+     * "payment cancelled" for a real close (`on` mode only).
+     */
+    private handleOpenerLoss(error: Exception, actionStartedAt: number): boolean {
+      const { apm_customer_token } = this.paymentMethod
+      this.openerLossFlow = DynamicCheckoutOpenerLossFlow.handleTabClosed(
+        error,
+        apm_customer_token.opener_loss_handling,
+        {
+          processOutInstance: this.processOutInstance,
+          paymentConfig: this.paymentConfig,
+          resetContainerHtml: this.resetContainerHtml,
+          gatewayName: apm_customer_token.gateway_name,
+          paymentMethodDisplayName: this.paymentMethodDisplayName,
+          customerTokenId: apm_customer_token.customer_token_id,
+          actionStartedAt,
+        },
+      )
+      return !!this.openerLossFlow
+    }
+
+    private resetOpenerLossFlow() {
+      if (this.openerLossFlow) {
+        this.openerLossFlow.takeOver()
+        this.openerLossFlow = null
+      }
+    }
+
+    // A late postMessage result (token or error) after a lost opener: the first outcome wins.
+    private isOpenerLossResolved(): boolean {
+      return !!this.openerLossFlow && this.openerLossFlow.takeOver()
     }
 
     private handlePaymentSuccess(invoiceId: string, data) {

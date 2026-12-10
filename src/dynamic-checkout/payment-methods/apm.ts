@@ -20,6 +20,7 @@ module ProcessOut {
     private displayOverride: DynamicCheckoutPaymentMethodOverride
     private theme: DynamicCheckoutThemeType
     private resetContainerHtml: () => HTMLElement
+    private openerLossFlow: DynamicCheckoutOpenerLossFlow | null = null
 
     constructor(
       processOutInstance: ProcessOut,
@@ -102,10 +103,12 @@ module ProcessOut {
       const { apm } = this.paymentMethod
       const additionalData = this.paymentConfig.getAdditionalDataForGateway(apm.gateway_name)
 
-      const redirectUrl =
+      const redirectUrl = DynamicCheckoutOpenerLossUtils.markRedirectUrl(
         Object.keys(additionalData).length > 0
           ? this.processOutInstance.appendAdditionalDataToUrl(apm.redirect_url, additionalData)
-          : apm.redirect_url
+          : apm.redirect_url,
+        apm.opener_loss_handling,
+      )
 
       DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({
         payment_method_name: apm.gateway_name,
@@ -114,9 +117,16 @@ module ProcessOut {
         return_url: this.paymentConfig.invoiceDetails.return_url || null,
       })
 
+      this.resetOpenerLossFlow()
+
+      const actionStartedAt = Date.now()
       this.processOutInstance.handleAction(
         redirectUrl,
         paymentToken => {
+          if (this.isOpenerLossResolved()) {
+            return
+          }
+
           this.resetContainerHtml().appendChild(
             new DynamicCheckoutInvoiceLoadingView(this.paymentConfig.locale).element,
           )
@@ -183,6 +193,10 @@ module ProcessOut {
           )
         },
         error => {
+          if (this.isOpenerLossResolved() || this.handleOpenerLoss(error, actionStartedAt)) {
+            return
+          }
+
           if (error.code === "customer.canceled") {
             this.resetContainerHtml().appendChild(
               new DynamicCheckoutPaymentCancelledView(this.processOutInstance, this.paymentConfig)
@@ -280,9 +294,16 @@ module ProcessOut {
             return
           }
 
+          this.resetOpenerLossFlow()
+
+          const actionStartedAt = Date.now()
           this.processOutInstance.handleAction(
             data.customer_action.value,
             paymentToken => {
+              if (this.isOpenerLossResolved()) {
+                return
+              }
+
               this.resetContainerHtml().appendChild(
                 new DynamicCheckoutInvoiceLoadingView(this.paymentConfig.locale).element,
               )
@@ -371,6 +392,13 @@ module ProcessOut {
               )
             },
             error => {
+              if (
+                this.isOpenerLossResolved() ||
+                this.handleOpenerLoss(error, actionStartedAt, data.customer_token_id)
+              ) {
+                return
+              }
+
               if (error.code === "customer.canceled") {
                 this.resetContainerHtml().appendChild(
                   new DynamicCheckoutPaymentCancelledView(
@@ -446,6 +474,45 @@ module ProcessOut {
         0,
         requestOptions,
       )
+    }
+
+    /**
+     * Must run first in the handleAction error callback: PO.js refocuses the window right after it.
+     * Returns true when the opener-loss flow took over: pending for a lost opener, or a status check before
+     * "payment cancelled" for a real close (`on` mode only).
+     */
+    private handleOpenerLoss(
+      error: Exception,
+      actionStartedAt: number,
+      customerTokenId?: string,
+    ): boolean {
+      const { apm } = this.paymentMethod
+      this.openerLossFlow = DynamicCheckoutOpenerLossFlow.handleTabClosed(
+        error,
+        apm.opener_loss_handling,
+        {
+          processOutInstance: this.processOutInstance,
+          paymentConfig: this.paymentConfig,
+          resetContainerHtml: this.resetContainerHtml,
+          gatewayName: apm.gateway_name,
+          paymentMethodDisplayName: this.paymentMethodDisplayName,
+          customerTokenId,
+          actionStartedAt,
+        },
+      )
+      return !!this.openerLossFlow
+    }
+
+    private resetOpenerLossFlow() {
+      if (this.openerLossFlow) {
+        this.openerLossFlow.takeOver()
+        this.openerLossFlow = null
+      }
+    }
+
+    // A late postMessage result (token or error) after a lost opener: the first outcome wins.
+    private isOpenerLossResolved(): boolean {
+      return !!this.openerLossFlow && this.openerLossFlow.takeOver()
     }
 
     private getChildrenElement() {
