@@ -60,18 +60,31 @@ export class FakeDomElement {
     return node
   }
 
-  addEventListener(type: string, listener: (event: FakeDomEvent) => void) {
-    ;(this.listeners[type] = this.listeners[type] || []).push(listener)
+  addEventListener(type: string, listener: (event: FakeDomEvent) => void, capture = false) {
+    const key = capture ? `${type}:capture` : type
+    ;(this.listeners[key] = this.listeners[key] || []).push(listener)
   }
 
-  // Bubbles up to the root, like the native events the components listen to
+  // Like the native events the components listen to: capture listeners from the root down to the
+  // target, then the target's own listeners, then bubbling back up to the root
   dispatchEvent(event: FakeDomEvent) {
     event.target = event.target || this
-    ;(this.listeners[event.type] || []).forEach(listener => listener(event))
 
-    if (this.parentNode) {
-      this.parentNode.dispatchEvent(event)
+    const ancestors: FakeDomElement[] = []
+    for (let node = this.parentNode; node; node = node.parentNode) {
+      ancestors.push(node)
     }
+
+    const run = (node: FakeDomElement, key: string) =>
+      (node.listeners[key] || []).forEach(listener => listener(event))
+
+    ancestors
+      .slice()
+      .reverse()
+      .forEach(node => run(node, `${event.type}:capture`))
+    run(this, `${event.type}:capture`)
+    run(this, event.type)
+    ancestors.forEach(node => run(node, event.type))
 
     return true
   }

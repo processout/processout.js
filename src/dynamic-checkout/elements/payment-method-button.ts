@@ -147,9 +147,11 @@ module ProcessOut {
     // selecting it (click or keyboard), but also clicking or focusing its form, which is the only
     // interaction left when coming back from a dismissed wallet sheet (the radio stays checked) or
     // when it is the sole, pre-checked method. Callers dedupe repeated calls.
-    protected onPaymentMethodInteraction(handler: () => void) {
+    // Returns the guarded handler, so interactions the wrapper can't see (card fields live in
+    // iframes) can report through it too.
+    protected onPaymentMethodInteraction(handler: () => void): () => void {
       if (!this.radioButton) {
-        return
+        return () => {}
       }
 
       const handleInteraction = () => {
@@ -160,8 +162,12 @@ module ProcessOut {
       }
 
       this.radioButton.addEventListener("change", handleInteraction)
-      this.element.addEventListener("click", handleInteraction)
-      this.element.addEventListener("focusin", handleInteraction)
+      // Capture phase, so the selection is reported before the children's own handlers run
+      // (e.g. an APM pay button that submits the payment and opens the redirect)
+      this.element.addEventListener("click", handleInteraction, true)
+      this.element.addEventListener("focusin", handleInteraction, true)
+
+      return handleInteraction
     }
 
     public appendChildren(children: HTMLElement) {

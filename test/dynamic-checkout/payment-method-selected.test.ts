@@ -410,3 +410,73 @@ describe("express wallets", () => {
     })
   })
 })
+
+describe("selection timing and card fields", () => {
+  const radioSelector = ".dco-payment-method-button-radio-button"
+
+  it("dispatches before the handlers of the payment method's children run", () => {
+    const { redirectApm } = createRegularPaymentMethods()
+    redirectApm.element.querySelector(radioSelector)!.checked = true
+
+    // Stands in for the APM pay button, which submits the payment and opens the redirect
+    const payButton = new FakeDomElement("button")
+    redirectApm.element.appendChild(payButton)
+    let eventTypesWhenPayClicked: string[] = []
+    payButton.addEventListener("click", () => {
+      eventTypesWhenPayClicked = getEventTypes()
+    })
+
+    payButton.dispatchEvent({ type: "click" })
+
+    expect(eventTypesWhenPayClicked).toEqual([PAYMENT_METHOD_SELECTED])
+  })
+
+  it("dispatches when the buyer focuses a card field of the checked card", () => {
+    const setupCardForm = ProcessOut.CardPaymentMethod.prototype.setupCardForm
+    createRegularPaymentMethods()
+    ProcessOut.CardPaymentMethod.prototype.setupCardForm = setupCardForm
+    ProcessOut.CardPaymentMethod.prototype.getCardDetailsSectionEventListeners = () => {}
+    ProcessOut.CardPaymentMethod.prototype.getCardFormOptions = () => ({})
+
+    // The card fields are iframes: only their own focus notifications reach the checkout
+    const createField = () => {
+      const handlers: Record<string, () => void> = {}
+      return {
+        addEventListener: (type: string, handler: () => void) => {
+          handlers[type] = handler
+        },
+        focus: () => handlers.focus && handlers.focus(),
+      }
+    }
+    const fields = { number: createField(), expiry: createField(), cvc: createField() }
+    const processOutInstance = {
+      ...createProcessOutInstance(),
+      setupForm: (_form: unknown, _options: unknown, onReady: (cardForm: unknown) => void) =>
+        onReady({
+          getNumberField: () => fields.number,
+          getExpiryField: () => fields.expiry,
+          getCVCField: () => fields.cvc,
+          addEventListener: () => {},
+        }),
+    }
+
+    const card = new ProcessOut.CardPaymentMethod(
+      processOutInstance,
+      cardPaymentMethod,
+      createPaymentConfig(),
+      {},
+      () => new FakeDomElement("div"),
+    )
+
+    fields.number.focus()
+    expect(dispatchedEvents).toHaveLength(0)
+
+    card.element.querySelector(radioSelector)!.checked = true
+    fields.cvc.focus()
+    fields.number.focus()
+    fields.expiry.focus()
+
+    expect(getEventTypes()).toEqual([PAYMENT_METHOD_SELECTED])
+    expect(dispatchedEvents[0].detail.payment_method_name).toBe("card")
+  })
+})
