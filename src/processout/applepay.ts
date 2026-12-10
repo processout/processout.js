@@ -254,6 +254,12 @@ module ProcessOut {
     ): void {
       this.setHandlers(onsuccess, onerror);
       this.data = data;
+      // Bound here, only when set: once the session has this handler, Apple
+      // waits for completePaymentMethodSelection on every card change, which
+      // would stall the sheet for integrations that never call it (e.g. DC).
+      if (this.onpaymentmethodselected)
+        this.session.onpaymentmethodselected =
+          this.onPaymentMethodSelectedHandler.bind(this);
       this.session.begin();
     }
 
