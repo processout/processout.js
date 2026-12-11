@@ -43,7 +43,7 @@ module ProcessOut {
             onButtonDisplayed()
 
             document.querySelector("apple-pay-button").addEventListener("click", () => {
-              this.tokenizeApplePay(invoiceData, getViewContainer)
+              this.handleButtonClick(invoiceData, getViewContainer)
             })
           }
         },
@@ -122,6 +122,18 @@ module ProcessOut {
       }
 
       return session
+    }
+
+    private handleButtonClick(invoiceData: Invoice, getViewContainer: () => HTMLElement) {
+      // Dispatched synchronously before the session is created, so the Apple Pay sheet still opens
+      // within the user gesture and merchants know the selected method upfront
+      DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(this.paymentConfig, {
+        payment_method_name: "apple_pay",
+        payment_method_display_name: this.getApplePayPaymentMethodName(invoiceData),
+        payment_method_type: "applepay",
+      })
+
+      this.tokenizeApplePay(invoiceData, getViewContainer)
     }
 
     private tokenizeApplePay(invoiceData: Invoice, getViewContainer: () => HTMLElement) {

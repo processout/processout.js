@@ -8,6 +8,7 @@ module ProcessOut {
     private paymentConfig: DynamicCheckoutPaymentConfig
     private isMounted: boolean
     private paymentMethodName: string
+    private paymentMethodType: string
     private paymentMethodDisplayName: string
     private theme: DynamicCheckoutThemeType
     private resetContainerHtml: () => HTMLElement
@@ -36,6 +37,7 @@ module ProcessOut {
 
       this.paymentConfig = paymentConfig
       this.paymentMethodName = apm.gateway_name
+      this.paymentMethodType = paymentMethod.type
       this.paymentMethodDisplayName = display.name
       this.processOutInstance = processOutInstance
       this.resetContainerHtml = resetContainerHtml
@@ -73,6 +75,18 @@ module ProcessOut {
     }
 
     private setupEventListeners(wrapper: HTMLElement) {
+      this.onPaymentMethodInteraction(() => {
+        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+          this.paymentConfig,
+          {
+            payment_method_name: this.paymentMethodName,
+            payment_method_display_name: this.paymentMethodDisplayName,
+            payment_method_type: this.paymentMethodType,
+          },
+          { onlyIfChanged: true },
+        )
+      })
+
       this.element.addEventListener("click", () => {
         NativeApmPaymentMethod.activePaymentMethod = this
 

@@ -113,6 +113,47 @@ export interface DynamicCheckoutNamespace {
  * `tsc --outFile` bundle concatenates them.
  */
 export function loadDynamicCheckout(extraChunks: string[] = []): DynamicCheckoutNamespace {
+  return runDynamicCheckout(extraChunks)
+}
+
+/**
+ * Same as `loadDynamicCheckout`, plus the payment method button components (card, APMs, saved
+ * payment methods). They build their UI on construction, so a `document` (see `createFakeDocument`)
+ * must be provided.
+ */
+export function loadDynamicCheckoutPaymentMethods(
+  document: Record<string, any>,
+): DynamicCheckoutNamespace {
+  return runDynamicCheckout(
+    [
+      compile("src/dynamic-checkout/config/assets.ts"),
+      `const { TRASH_ICON } = ProcessOut;`,
+      compile("src/nativeapm/utils/events.ts"),
+      `const { NATIVE_APM_EVENTS } = ProcessOut;`,
+      // Core SDK class the saved APM button constructs; not part of the Dynamic Checkout bundle.
+      `function ActionHandlerOptions(flow, gatewayLogo) { this.flow = flow; this.gatewayLogo = gatewayLogo; }`,
+      compile("src/dynamic-checkout/utils/elements.ts"),
+      `const { HTMLElements } = ProcessOut;`,
+      compile("src/dynamic-checkout/utils/opener-loss.ts"),
+      compile("src/dynamic-checkout/utils/opener-loss-flow.ts"),
+      `const { DynamicCheckoutOpenerLossUtils, DynamicCheckoutOpenerLossFlow } = ProcessOut;`,
+      compile("src/dynamic-checkout/elements/payment-method-button.ts"),
+      compile("src/dynamic-checkout/elements/saved-payment-method-button.ts"),
+      `const { PaymentMethodButton, SavedPaymentMethodButton } = ProcessOut;`,
+      compile("src/dynamic-checkout/payment-methods/card.ts"),
+      compile("src/dynamic-checkout/payment-methods/apm.ts"),
+      compile("src/dynamic-checkout/payment-methods/native-apm.ts"),
+      compile("src/dynamic-checkout/payment-methods/saved-card.ts"),
+      compile("src/dynamic-checkout/payment-methods/saved-apm.ts"),
+    ],
+    document,
+  )
+}
+
+function runDynamicCheckout(
+  extraChunks: string[],
+  document?: Record<string, any>,
+): DynamicCheckoutNamespace {
   const chunks = [
     ...LOCALES.map(locale => compile(`src/dynamic-checkout/locales/${locale.file}.ts`)),
     `const { ${LOCALES.map(locale => locale.name).join(", ")} } = ProcessOut;`,
@@ -150,14 +191,10 @@ export function loadDynamicCheckout(extraChunks: string[] = []): DynamicCheckout
   }
 
   const moduleShim = { exports: {} as Record<string, any> }
-  const run = new Function(
-    "module",
-    "exports",
-    "window",
-    "CustomEvent",
-    `${chunks.join("\n")}\nmodule.exports = ProcessOut;`,
-  )
-  run(moduleShim, moduleShim.exports, windowShim, FakeCustomEvent)
+  // Only shadow the global `document` when one is given, so tests can still stub it themselves
+  const params = ["module", "exports", "window", "CustomEvent", ...(document ? ["document"] : [])]
+  const run = new Function(...params, `${chunks.join("\n")}\nmodule.exports = ProcessOut;`)
+  run(moduleShim, moduleShim.exports, windowShim, FakeCustomEvent, document)
 
   return { namespace: moduleShim.exports, dispatchedEvents }
 }

@@ -17,6 +17,8 @@ module ProcessOut {
       "processout_dynamic_checkout_apple_pay_authorized_post_process",
     DELETE_PAYMENT_METHOD: "processout_dynamic_checkout_delete_payment_method_success",
     DELETE_PAYMENT_METHOD_ERROR: "processout_dynamic_checkout_delete_payment_method_error",
+    // Fired whenever the buyer picks a payment method, before any form submission or wallet/APM popup
+    PAYMENT_METHOD_SELECTED: "processout_dynamic_checkout_payment_method_selected",
     PAYMENT_SUBMITTED: "processout_dynamic_checkout_payment_submitted",
     PAYMENT_PENDING: "processout_dynamic_checkout_payment_pending",
     // Tokenize-only checkouts verify a card instead of taking a payment, so they emit
@@ -47,6 +49,15 @@ module ProcessOut {
 
   interface DynamicCheckoutPaymentSuccessEventDetail extends DynamicCheckoutEventDetail {
     invoice_id: string
+    customer_token_id?: string
+  }
+
+  export interface DynamicCheckoutSelectedPaymentMethod {
+    payment_method_name: string
+    payment_method_display_name: string
+    // Payment method type as returned by the API: card, card_customer_token, apm,
+    // apm_customer_token, googlepay or applepay
+    payment_method_type: string
     customer_token_id?: string
   }
 
@@ -269,6 +280,38 @@ module ProcessOut {
           return_url: returnUrl,
           payment_method_name: "google_pay",
           payment_method_display_name: paymentMethodDisplayName,
+        },
+      )
+
+      return window.dispatchEvent(event)
+    }
+
+    // Express methods (wallets, saved payment methods) start a payment on every click, so they
+    // report each one. Regular methods (card, APMs) pass `onlyIfChanged`, since the buyer can keep
+    // interacting with an already selected form, and only report a switch from another method.
+    static dispatchPaymentMethodSelectedEvent(
+      paymentConfig: DynamicCheckoutPaymentConfig,
+      paymentMethod: DynamicCheckoutSelectedPaymentMethod,
+      options: { onlyIfChanged?: boolean } = {},
+    ) {
+      const selectionKey = [
+        paymentMethod.payment_method_type,
+        paymentMethod.payment_method_name,
+        paymentMethod.customer_token_id || "",
+      ].join(":")
+
+      if (options.onlyIfChanged && paymentConfig.lastSelectedPaymentMethodKey === selectionKey) {
+        return false
+      }
+
+      paymentConfig.lastSelectedPaymentMethodKey = selectionKey
+
+      const event = DynamicCheckoutEventsUtils.createEvent(
+        DYNAMIC_CHECKOUT_EVENTS.PAYMENT_METHOD_SELECTED,
+        {
+          ...paymentMethod,
+          invoice_id: paymentConfig.invoiceId,
+          return_url: paymentConfig.invoiceDetails.return_url || null,
         },
       )
 

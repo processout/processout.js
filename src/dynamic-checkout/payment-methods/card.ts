@@ -9,6 +9,7 @@ module ProcessOut {
     private resetContainerHtml: () => HTMLElement
     private isCardRestricted: boolean = false
     private tokenizedCardId?: string
+    private handleCardInteraction: () => void = () => {}
 
     constructor(
       processOutInstance: ProcessOut,
@@ -43,6 +44,18 @@ module ProcessOut {
 
       super.appendChildren(cardForm)
       this.setupCardForm(cardForm)
+
+      this.handleCardInteraction = this.onPaymentMethodInteraction(() => {
+        DynamicCheckoutEventsUtils.dispatchPaymentMethodSelectedEvent(
+          this.paymentConfig,
+          {
+            payment_method_name: "card",
+            payment_method_display_name: this.paymentMethodDisplayName,
+            payment_method_type: paymentMethod.type,
+          },
+          { onlyIfChanged: true },
+        )
+      })
     }
 
     private setupCardForm(form: HTMLElement): void {
@@ -51,6 +64,16 @@ module ProcessOut {
         this.getCardFormOptions(),
         cardForm => {
           this.getCardDetailsSectionEventListeners()
+
+          // The card fields are iframes: their clicks and focus don't reach the payment method
+          // wrapper, so the fields report focus themselves
+          ;[cardForm.getNumberField(), cardForm.getExpiryField(), cardForm.getCVCField()].forEach(
+            field => {
+              if (field) {
+                field.addEventListener("focus", () => this.handleCardInteraction())
+              }
+            },
+          )
 
           cardForm.getNumberField().addEventListener("input", e => {
             if (!this.paymentMethod.card.scheme_selection_enabled) {
