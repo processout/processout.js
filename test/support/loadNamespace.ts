@@ -452,7 +452,7 @@ export function loadApmRedirectView(): Record<string, any> {
     `const { storage } = ProcessOut;`,
     `const COUNTRY_DICT = {};`,
     compile("src/apm/API.ts"),
-    `const { APIImpl } = ProcessOut;`,
+    `const { APIImpl, getRedirectKey } = ProcessOut;`,
     `const elements = { div: () => null };`,
     `const css = () => "";`,
     `class APMViewImpl { constructor(container, shadow, props) { this.props = props } componentWillUnmount() {} }`,
@@ -532,5 +532,28 @@ export function loadApmImpl(): Record<string, any> {
     `${js}\nmodule.exports = ProcessOut;`,
   )
   run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim, {})
+  return moduleShim.exports
+}
+
+/**
+ * Load `src/processout/processout.ts` (the core client) and return its `ProcessOut` namespace. `window` and
+ * `XMLHttpRequest` are injected. Like the build (`scripts/append-script-metadata.js`), `scriptVersion` is
+ * assigned on the namespace after the bundle, which is where the compiled code reads `SCRIPT_VERSION` from.
+ */
+export function loadProcessOut(
+  window: Record<string, any>,
+  XMLHttpRequest: unknown,
+  scriptVersion?: string,
+): Record<string, any> {
+  const js = compile("src/processout/processout.ts")
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "XMLHttpRequest",
+    `${js}\n${scriptVersion ? `ProcessOut.SCRIPT_VERSION = ${JSON.stringify(scriptVersion)};` : ""}\nmodule.exports = ProcessOut;`,
+  )
+  run(moduleShim, moduleShim.exports, window, XMLHttpRequest)
   return moduleShim.exports
 }

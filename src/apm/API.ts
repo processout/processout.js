@@ -109,6 +109,8 @@ module ProcessOut {
     url: string,
     // Absent on older answers; treated as 'web'
     type?: 'web' | 'deep_link' | (string & {}) | null,
+    // Stable id of the link within one action, chosen by the gateway; absent on older answers and on the legacy APM path
+    key?: string,
     // Not read by the widget: web entries are always false
     confirmation_required?: boolean,
     deep_link?: { android?: { package_names: string[] } },
@@ -209,6 +211,10 @@ module ProcessOut {
     onNetworkFailure?: () => void,
     /** Internal: token of the redirect poll chain that issued the request, see APIImpl.pollRedirect. */
     redirectPollToken?: number,
+    /** Internal: keys of the links already reported as failed in this request chain. */
+    reportedFailedLinkKeys?: string[],
+    /** Internal: number of failure reports sent in this request chain. */
+    redirectFailureReports?: number,
     hasConfirmedPending?: boolean,
     hasReturnedFirstPending?: boolean,
     onSuccess?: (data: D) => void,
@@ -237,6 +243,9 @@ module ProcessOut {
   }
 
   const TIMEOUT = 1000;
+  const DEFAULT_SERVICE_RETRIES = 5;
+  // Guards against a gateway that keeps issuing unusable links
+  const MAX_REDIRECT_FAILURE_REPORTS = 3;
   let INITIAL_MAX_RETRIES = 0
   let POLLING_TIMEOUT_ID: number | null = null
   let POLLING_CANCELLED = false // Add cancellation flag
@@ -276,18 +285,35 @@ module ProcessOut {
     }
   };
 
+  /** The redirect step the customer was sent from; redirectKey and redirectType come from the link that was opened. */
+  type RedirectBaseline = { actionId?: string, redirectUrl: string, redirectKey?: string, redirectType?: string | null };
+
+  /** Missing or null type counts as 'web', as selectRedirect treats untyped entries. */
+  const normalizeRedirectType = (type: string | null | undefined): string => {
+    return type === undefined || type === null ? 'web' : type;
+  };
+
   /**
    * True while the payment is still on the redirect step the customer was sent from. With an actionId the answers
-   * carry the same action_id, otherwise the answer is a REDIRECT to the same url.
+   * carry the same action_id. Without one the answer must be a REDIRECT and, when both the baseline and the answer
+   * link have a key, the same key and type (the url is not compared: the gateway may rebuild the link); otherwise
+   * the same url.
    */
   const isStillOnStep = (
-    baseline: { actionId?: string, redirectUrl: string },
+    baseline: RedirectBaseline,
     data: AuthorizationSuccessResponse | TokenizationSuccessResponse,
   ): boolean => {
     if (baseline.actionId) {
       return data.action_id === baseline.actionId;
     }
-    return data.state === 'REDIRECT' && !!data.redirect && sameRedirectUrl(data.redirect.url, baseline.redirectUrl);
+    if (data.state !== 'REDIRECT' || !data.redirect) {
+      return false;
+    }
+    const answerKey = getRedirectKey(data.redirect);
+    if (baseline.redirectKey && answerKey) {
+      return answerKey === baseline.redirectKey && normalizeRedirectType(data.redirect.type) === normalizeRedirectType(baseline.redirectType);
+    }
+    return sameRedirectUrl(data.redirect.url, baseline.redirectUrl);
   };
 
   const POLLING_BASE_DELAY = 150;
@@ -393,6 +419,32 @@ module ProcessOut {
     // eslint-disable-next-line no-control-regex
     const trimmed = url.replace(/^[\u0000- ]+/, '');
     return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !BLOCKED_SCHEMES.test(trimmed) && isParsableUrl(url);
+  }
+
+  // Request field names of the redirect outcome report; agreed with the api but not final
+  const REDIRECT_REPORT_KEY_FIELD = 'key';
+  const REDIRECT_REPORT_FAILED_KEYS_FIELD = 'failed_link_keys';
+
+  /** Body of the report that the customer reached the PSP through the link with this key. */
+  export const buildRedirectSuccessReport = (key: string): Record<string, unknown> => {
+    const report: Record<string, unknown> = { success: true };
+    report[REDIRECT_REPORT_KEY_FIELD] = key;
+    return report;
+  };
+
+  /** Body of the report that none of the links with these keys could be opened. */
+  export const buildRedirectFailureReport = (keys: string[]): Record<string, unknown> => {
+    const report: Record<string, unknown> = { success: false, failure_reason: 'error' };
+    report[REDIRECT_REPORT_FAILED_KEYS_FIELD] = keys.slice();
+    return report;
+  };
+
+  /** The key of a redirect link, or undefined when it is missing, null, not a string or empty. */
+  export const getRedirectKey = (redirect: Redirect | undefined | null): string | undefined => {
+    if (redirect && typeof redirect.key === 'string' && redirect.key !== '') {
+      return redirect.key;
+    }
+    return undefined;
   }
 
   /**
@@ -563,18 +615,32 @@ module ProcessOut {
     }
 
     public static getCurrentStep(options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) {
+      return this.post(this.currentStepBody(), options)
+    }
+
+    /**
+     * Current-step request that also carries a redirect outcome report. A redirect poll carries the success report
+     * until the api answered; makeRequest sends the failure report when no candidate link was usable.
+     */
+    private static getCurrentStepWithRedirectReport(
+      redirect: Record<string, unknown>,
+      options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>,
+    ) {
+      return this.post({ ...this.currentStepBody(), redirect }, options)
+    }
+
+    private static currentStepBody() {
       const context = ContextImpl.context;
-      const flow = context.flow;
       let source = undefined;
 
-      if (flow === 'authorization') {
+      if (context.flow === 'authorization') {
         source = context.customerTokenId;
       }
 
-      return this.post({
+      return {
         gateway_configuration_id: context.gatewayConfigurationId,
         source,
-      }, options)
+      };
     }
     
     public static sendFormData<F extends Record<string, unknown> = Record<string, unknown>>(formData: F) {
@@ -716,7 +782,7 @@ module ProcessOut {
       let path: string;
       let internalOptions: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse> = {
         initialTimestamp: Date.now(),
-        serviceRetries: 5,
+        serviceRetries: DEFAULT_SERVICE_RETRIES,
         hasReturnedFirstPending: !!storage.get('pending.startTime'),
         ...options,
       };
@@ -988,6 +1054,41 @@ module ProcessOut {
                 category: 'APM - API'
               });
 
+              // Report every keyed candidate as failed and render the api's answer: only when new keys appear, at most
+              // MAX_REDIRECT_FAILURE_REPORTS times per chain, and never from a redirect poll (its failure path makes the
+              // view reload the step, which does the report)
+              const failedKeys: string[] = [];
+              [redirectResponse.redirect, ...getAlternativeRedirects(redirectResponse)].forEach(entry => {
+                if (entry && typeof entry === 'object') {
+                  const key = getRedirectKey(entry);
+                  if (key !== undefined) {
+                    failedKeys.push(key);
+                  }
+                }
+              });
+
+              // The api omits failed links, so an answer with only already-reported keys is stale and fails locally;
+              // a new action with new keys is reported again
+              const previousKeys = internalOptions.reportedFailedLinkKeys || [];
+              const newKeys = failedKeys.filter((key, index) => failedKeys.indexOf(key) === index && previousKeys.indexOf(key) === -1);
+              const reportCount = internalOptions.redirectFailureReports || 0;
+
+              if (
+                failedKeys.length > 0 &&
+                internalOptions.redirectPollToken === undefined &&
+                newKeys.length > 0 &&
+                reportCount < MAX_REDIRECT_FAILURE_REPORTS
+              ) {
+                // The report gets a fresh network retry budget; the initial timestamp is kept so the polling timeout carries on
+                this.getCurrentStepWithRedirectReport(buildRedirectFailureReport(failedKeys), {
+                  ...internalOptions,
+                  serviceRetries: DEFAULT_SERVICE_RETRIES,
+                  reportedFailedLinkKeys: [...previousKeys, ...newKeys],
+                  redirectFailureReports: reportCount + 1,
+                });
+                return;
+              }
+
               const redirectError = {
                 success: false as const,
                 state: 'FAILURE' as const,
@@ -1151,15 +1252,19 @@ module ProcessOut {
      * Polls the payment with the shared backoff while the customer is on the redirect step, to detect a payment that
      * finished without the redirect tab posting back (deep link into an app, return through a third tab).
      * baseline describes the step the customer is on: with an actionId the payment is still on it while the answers
-     * carry the same action_id, otherwise while the answer is a REDIRECT to the same url.
+     * carry the same action_id, otherwise while the answer is a REDIRECT with the same key and type (when both links
+     * have a key) or to the same url.
      * onLeftRedirect is called once when the payment left that step, when an answer is a validation or api error
      * (the caller reloads the step, which shows the real outcome). Network errors, 5xx, 409 and 429 (api busy) and
      * answers that cannot be interpreted (not an object, no state and not success: false) are retried at the next
      * backoff step. Reaching confirmation.timeout ends the chain silently, and so does an answer that arrives after it
      * (the customer is not sent back to the step then). Returns stop(), which only
      * cancels this chain: a newer request (e.g. the reload) is left alone.
+     * Only called once the redirect tab opened, hence with a baseline.redirectKey the chain's requests carry the
+     * report that the customer reached the PSP through that link, until the api answered once (a network failure
+     * is no answer: the next poll sends it again). The answer is handled like any poll answer.
      */
-    public static pollRedirect(baseline: { actionId?: string, redirectUrl: string }, onLeftRedirect: () => void): () => void {
+    public static pollRedirect(baseline: RedirectBaseline, onLeftRedirect: () => void): () => void {
       if (REDIRECT_POLL_STOP) {
         REDIRECT_POLL_STOP();
       }
@@ -1170,6 +1275,8 @@ module ProcessOut {
       // The shared backoff counter is reset by every non-pending answer, so the chain keeps its own count.
       let attempt = 0;
       const startedAt = Date.now();
+      // Whether the api answered a request of this chain (the redirect report is sent until it did)
+      let answered = false;
 
       const timedOut = () => Date.now() - startedAt >= ContextImpl.context.confirmation.timeout * 1000;
 
@@ -1244,13 +1351,14 @@ module ProcessOut {
         }
         // Takes over a backoff reset done by a visibilitychange
         attempt = POLLING_ATTEMPT;
-        APIImpl.getCurrentStep({
+        const options = {
           // Retries of network errors are the chain's job, at the backoff pace
           serviceRetries: 0,
           redirectPollToken: token,
           // Make sure a PENDING answer is reported to us even when the pending view was shown before
           hasReturnedFirstPending: false,
-          onSuccess: (data) => {
+          onSuccess: (data: AuthorizationSuccessResponse | TokenizationSuccessResponse) => {
+            answered = true;
             if (!active) {
               return;
             }
@@ -1260,10 +1368,21 @@ module ProcessOut {
             }
             leave();
           },
-          onError: () => leave(),
-          onFailure: () => leave(),
+          onError: () => {
+            answered = true;
+            leave();
+          },
+          onFailure: () => {
+            answered = true;
+            leave();
+          },
           onNetworkFailure: () => schedule(),
-        });
+        };
+        if (baseline.redirectKey && !answered) {
+          APIImpl.getCurrentStepWithRedirectReport(buildRedirectSuccessReport(baseline.redirectKey), options);
+        } else {
+          APIImpl.getCurrentStep(options);
+        }
         ownGeneration = POLLING_GENERATION;
       };
 
@@ -1277,14 +1396,14 @@ module ProcessOut {
 
     /**
      * Polls the payment once, at once, to learn whether it left the redirect step (used when the redirect tab was
-     * closed). Calls exactly one callback: onLeft when the payment left the step or an answer is a validation or api
+     * closed). Uses the same stop rule as pollRedirect. Calls exactly one callback: onLeft when the payment left the step or an answer is a validation or api
      * error (the caller reloads the step, which shows the real outcome), onUnchanged when it is still on the step or
      * the request failed on the network (status 0, 409, 429, 5xx) or the answer cannot be interpreted. Stops a
      * running redirect poll chain first.
      * Returns cancel(), which drops the answer and leaves a newer request alone.
      */
     public static checkRedirectOnce(
-      baseline: { actionId?: string, redirectUrl: string },
+      baseline: RedirectBaseline,
       callbacks: { onLeft: () => void, onUnchanged: () => void },
     ): () => void {
       if (REDIRECT_POLL_STOP) {

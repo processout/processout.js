@@ -36,6 +36,16 @@ module ProcessOut {
     /** The handler of the latest click (null when the pop-up was blocked), cancelled silently on unmount. */
     private currentHandler: { cancel: (options?: { silent?: boolean }) => void } | null = null
 
+    private redirectBaseline() {
+      const redirect = this.props.config.redirect
+      return {
+        actionId: this.props.config.action_id,
+        redirectUrl: redirect.url,
+        redirectKey: getRedirectKey(redirect),
+        redirectType: redirect.type,
+      }
+    }
+
     styles = css`
       .redirect-headless-loading {
         justify-content: center;
@@ -242,7 +252,7 @@ module ProcessOut {
             this.cancelLastCheck()
             const checkId = this.lastCheckId
             this.cancelLastRedirectCheck = APIImpl.checkRedirectOnce(
-              { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
+              this.redirectBaseline(),
               {
                 onLeft: () => {
                   if (isStale() || checkId !== this.lastCheckId) {
@@ -275,7 +285,7 @@ module ProcessOut {
       // A blocked pop-up returns null (the error callback already ran): no polling then.
       if (handler && this.canPollStep()) {
         this.stopRedirectPolling = APIImpl.pollRedirect(
-          { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
+          this.redirectBaseline(),
           () => {
             if (isStale()) {
               return

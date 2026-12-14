@@ -61,6 +61,20 @@ describe("APMViewRedirect polling", () => {
     expect(polls[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL })
   })
 
+  it("passes the key and type of the redirect in the baseline to pollRedirect", () => {
+    const { view, polls } = setup()
+    view.props.config.redirect = { url: URL, key: "k1", type: "deep_link" }
+    view.handleRedirectClick()
+    expect(polls[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL, redirectKey: "k1", redirectType: "deep_link" })
+  })
+
+  it("treats an empty key as no key in the baseline", () => {
+    const { view, polls } = setup()
+    view.props.config.redirect = { url: URL, key: "" }
+    view.handleRedirectClick()
+    expect(polls[0].baseline.redirectKey).toBeUndefined()
+  })
+
   it("onLeftRedirect silently cancels, emits redirect-completed once and reloads once", () => {
     const { view, ns, polls, handler, events, page } = setup()
     view.handleRedirectClick()
@@ -145,6 +159,14 @@ describe("APMViewRedirect last poll after the tab was closed", () => {
     expect(ns.APIImpl.checkRedirectOnce).toHaveBeenCalledTimes(1)
     expect(checks[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL })
     expect(emitted(events, "failure")).toHaveLength(0)
+  })
+
+  it("tab_closed passes the key and type of the redirect in the baseline", () => {
+    const { view, calls, checks } = setup()
+    view.props.config.redirect = { url: URL, key: "k1", type: "web" }
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(checks[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL, redirectKey: "k1", redirectType: "web" })
   })
 
   it("onLeft emits redirect-completed once and reloads once, with no failure", () => {
