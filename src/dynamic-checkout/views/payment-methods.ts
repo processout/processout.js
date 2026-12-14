@@ -263,7 +263,8 @@ module ProcessOut {
             return walletPaymentMethods.push(googlePayPaymentMethod)
 
           case "applepay":
-            // We want to hide Apple Pay for HPP temporarily
+            // Apple Pay is hidden on the hosted payment page: the Apple Pay merchant certificate is
+            // bound to the merchant's own domain, so the payment sheet can't be validated on pay.processout.*
             const shouldHide = /^https?:\/\/.*pay\.processout\.(com|ninja)\//.test(
               window.location.href,
             )
