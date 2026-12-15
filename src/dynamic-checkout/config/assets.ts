@@ -3,7 +3,7 @@ module ProcessOut {
     visa: "/images/schemes/rectangle/visa.svg",
     mastercard: "/images/schemes/rectangle/mastercard.svg",
     "american-express": "/images/schemes/rectangle/americanexpress.svg",
-    "union-pay": "/images/schemes/rectangle/unionpay.svg",
+    "union-pay": "/images/schemes/rectangle/chinaunionpay.svg",
     "diners-club": "/images/schemes/rectangle/dinersclub.svg",
     discover: "/images/schemes/rectangle/discover.svg",
     elo: "/images/schemes/rectangle/elo.svg",
