@@ -557,3 +557,66 @@ export function loadProcessOut(
   run(moduleShim, moduleShim.exports, window, XMLHttpRequest)
   return moduleShim.exports
 }
+
+/**
+ * Load the APM context, storage, API client (for the real `isPendingState`) and the real page (`src/apm/Page.ts`) and
+ * return their `ProcessOut` namespace. The DOM, theme and style helpers are shimmed so the page constructs in Shadow
+ * DOM mode. The views are fake classes that record `mount` / `unmount` calls in the returned `mounted` list, so tests can
+ * assert which view the page renders. `APMViewCancelRequest` stands in for any non-pending view.
+ */
+export function loadApmPage(): { namespace: Record<string, any>; mounted: string[] } {
+  const js = [
+    compile("src/apm/Context.ts"),
+    `const { ContextImpl } = ProcessOut;`,
+    compile("src/apm/Storage.ts"),
+    `const { storage } = ProcessOut;`,
+    `const COUNTRY_DICT = {};`,
+    compile("src/apm/API.ts"),
+    `const { APIImpl, isPendingState } = ProcessOut;`,
+    `const ThemeImpl = { instance: { createStyles: () => "", get: () => '"Work sans", Arial, sans-serif' } };`,
+    `const injectStyleTag = () => {};`,
+    `class FakeView { constructor(container, shadow, props) { this.props = props; this.mounted = false } mount() { this.mounted = true; mounted.push("mount:" + this.constructor.name) } unmount() { this.mounted = false; mounted.push("unmount:" + this.constructor.name) } }`,
+    `class APMViewRedirect extends FakeView {}`,
+    `class APMViewNextSteps extends FakeView {}`,
+    `class APMViewSuccess extends FakeView {}`,
+    `class APMViewPending extends FakeView {}`,
+    `class APMViewError extends FakeView {}`,
+    `class APMViewCancelRequest extends FakeView {}`,
+    compile("src/apm/Page.ts"),
+    `Object.assign(ProcessOut, { APMViewRedirect, APMViewNextSteps, APMViewSuccess, APMViewPending, APMViewError, APMViewCancelRequest });`,
+  ].join("\n")
+
+  const mounted: string[] = []
+  const makeElement = (): Record<string, any> => ({
+    setAttribute() {},
+    appendChild() {},
+    attachShadow: () => ({ appendChild() {} }),
+  })
+  const documentShim = {
+    createElement: makeElement,
+    head: { querySelector: () => ({}), appendChild() {} },
+  }
+  const ElementShim = { prototype: { attachShadow: () => ({}) } }
+
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "sessionStorage",
+    "document",
+    "Element",
+    "mounted",
+    `${js}\nmodule.exports = ProcessOut;`,
+  )
+  run(
+    moduleShim,
+    moduleShim.exports,
+    { location: { host: "merchant.test" } },
+    { getItem: () => null, setItem() {}, removeItem() {} },
+    documentShim,
+    ElementShim,
+    mounted,
+  )
+  return { namespace: moduleShim.exports, mounted }
+}

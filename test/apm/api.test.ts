@@ -825,10 +825,14 @@ describe("APM API buy and tokenize", () => {
 
   describe("page load", () => {
     function createPage(requests: Array<Record<string, any>>) {
-      const render = vi.fn()
+      let page: any
+      // Like the real render, track the mounted view: load() skips re-rendering the pending view while it is mounted.
+      const render = vi.fn((View: any) => {
+        page.currentView = new View()
+      })
       const { ns } = setup({ page: { render } })
       // Skip the constructor (it builds DOM); only load() is under test.
-      const page = Object.create(ns.APMPageImpl.prototype)
+      page = Object.create(ns.APMPageImpl.prototype)
       page.isReady = true
       const request = (options: any) => options.onSuccess(requests.shift())
       return { ns, page, render, request }
