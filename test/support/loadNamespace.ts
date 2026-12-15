@@ -444,7 +444,7 @@ export function loadApmApi(): Record<string, any> {
  * their `ProcessOut` namespace. The view base class, UI helpers and `ActionHandlerOptions` are inert stand-ins, and
  * `window` / `sessionStorage` are shimmed; tests stub `APIImpl.pollRedirect` where polling is not under test.
  */
-export function loadApmRedirectView(): Record<string, any> {
+export function loadApmRedirectView(opts: { realPopupFallback?: boolean } = {}): Record<string, any> {
   const js = [
     compile("src/apm/Context.ts"),
     `const { ContextImpl } = ProcessOut;`,
@@ -457,9 +457,14 @@ export function loadApmRedirectView(): Record<string, any> {
     `const css = () => "";`,
     `class APMViewImpl { constructor(container, shadow, props) { this.props = props } componentWillUnmount() {} }`,
     `class ActionHandlerOptions { constructor(gatewayName, gatewayLogo) { this.gatewayName = gatewayName; this.gatewayLogo = gatewayLogo } }`,
-    `const APMPageImpl = class {}, APMViewPopupBlockedFallback = class {};`,
-    `const Main = () => null, Button = () => null, CancelButton = () => null, Header = () => null, SubHeader = () => null;`,
-    `const Loader = () => null, page = () => null, formatCurrency = () => "";`,
+    `const APMPageImpl = class {}${opts.realPopupFallback ? "" : ", APMViewPopupBlockedFallback = class {}"};`,
+    `const Main = (props) => props.buttons, Button = (props, label) => label, CancelButton = () => null, Header = () => null, SubHeader = () => null;`,
+    `const Loader = () => null, page = () => null;`,
+    compile("src/apm/utils.ts"),
+    `const { formatCurrency, redirectButtonLabel } = ProcessOut;`,
+    ...(opts.realPopupFallback
+      ? [compile("src/apm/views/PopupBlockedFallback.ts"), `const { APMViewPopupBlockedFallback } = ProcessOut;`]
+      : []),
     compile("src/apm/views/Redirect.ts"),
   ].join("\n")
 
@@ -481,9 +486,10 @@ export function loadApmRedirectView(): Record<string, any> {
     "exports",
     "window",
     "sessionStorage",
+    "navigator",
     `${js}\nmodule.exports = ProcessOut;`,
   )
-  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim)
+  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim, { language: "en-US" })
   return moduleShim.exports
 }
 

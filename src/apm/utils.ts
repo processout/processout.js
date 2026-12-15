@@ -15,6 +15,18 @@ module ProcessOut {
   }
 
   /**
+   * Label of the button that opens the redirect. With an invoice it shows the amount; tokenization answers carry
+   * no invoice, so it falls back to the redirect hint from the api, then to a fixed text.
+   */
+  export function redirectButtonLabel(config: { invoice?: APIInvoice | null, redirect?: { hint?: string | null } | null }): string {
+    if (config.invoice) {
+      return `Pay ${formatCurrency(config.invoice.amount, config.invoice.currency)}`;
+    }
+    const hint = config.redirect && typeof config.redirect.hint === 'string' ? config.redirect.hint.trim() : '';
+    return hint || 'Continue';
+  }
+
+  /**
    * Extract the region subtag from the browser locale, e.g. "en-GB" -> "GB",
    * "zh-Hant-TW" -> "TW". Returns "" when there is no region subtag (e.g. "en").
    */

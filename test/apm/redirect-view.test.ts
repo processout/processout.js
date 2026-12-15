@@ -537,3 +537,62 @@ describe("APMViewRedirect stale callbacks", () => {
     expect(retryHandler.cancel).toHaveBeenCalledWith({ silent: true })
   })
 })
+
+describe("redirect button label", () => {
+  function renderButtons(config: any) {
+    const { ns, view } = setup()
+    ns.ContextImpl.context.confirmation = { allowCancelation: false }
+    view.props.config = config
+    return view.render()
+  }
+
+  it("shows the amount when the invoice is present", () => {
+    const buttons = renderButtons({
+      action_id: "act_1",
+      redirect: { url: URL, hint: "Continue to payment" },
+      invoice: { amount: "10.50", currency: "USD" },
+    })
+    expect(buttons[0]).toBe("Pay $10.50")
+  })
+
+  it("renders without throwing and shows the trimmed hint when there is no invoice", () => {
+    const buttons = renderButtons({ action_id: "act_1", redirect: { url: URL, hint: "  Continue to payment " } })
+    expect(buttons[0]).toBe("Continue to payment")
+  })
+
+  it("falls back to Continue without invoice and without a hint", () => {
+    expect(renderButtons({ redirect: { url: URL } })[0]).toBe("Continue")
+    expect(renderButtons({ redirect: { url: URL, hint: "   " } })[0]).toBe("Continue")
+  })
+
+  it("redirectButtonLabel covers configs used by the popup-blocked fallback", () => {
+    const { ns } = setup()
+    expect(ns.redirectButtonLabel({ redirect: { url: URL, hint: "Go" } })).toBe("Go")
+    expect(ns.redirectButtonLabel({ redirect: { url: URL } })).toBe("Continue")
+    expect(ns.redirectButtonLabel({})).toBe("Continue")
+    expect(ns.redirectButtonLabel({ invoice: { amount: "1", currency: "EUR" } })).toBe("Pay €1.00")
+  })
+})
+
+describe("popup-blocked fallback button label", () => {
+  function renderButtons(config: any) {
+    const ns = loadApmRedirectView({ realPopupFallback: true })
+    ns.ContextImpl.instance.initialise({ events: { emit: vi.fn(), on: vi.fn() }, page: {}, redirect: {}, poClient: {} })
+    ns.ContextImpl.context.confirmation = { allowCancelation: false }
+    const view = new ns.APMViewPopupBlockedFallback(null, null, { config, onRetry: vi.fn() })
+    return view.render()
+  }
+
+  it("shows the hint without throwing when there is no invoice", () => {
+    const buttons = renderButtons({ redirect: { url: URL, hint: "Continue to payment" } })
+    expect(buttons[0]).toBe("Continue to payment")
+  })
+
+  it("shows the amount when the invoice is present", () => {
+    const buttons = renderButtons({
+      redirect: { url: URL, hint: "Continue to payment" },
+      invoice: { amount: "10.50", currency: "USD" },
+    })
+    expect(buttons[0]).toBe("Pay $10.50")
+  })
+})

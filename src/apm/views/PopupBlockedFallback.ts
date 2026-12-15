@@ -52,7 +52,7 @@ module ProcessOut {
         )
       }
 
-      const redirectLabel = `Pay ${formatCurrency(this.props.config.invoice.amount, this.props.config.invoice.currency)}`
+      const redirectLabel = redirectButtonLabel(this.props.config)
       return (
         Main({
           config: this.props.config,
