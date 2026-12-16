@@ -619,6 +619,16 @@ module ProcessOut {
     }
 
     /**
+     * Step loader for the tokenize call after a redirect: it carries the gateway return the checkout page sent,
+     * the gateway needs it to finish tokenization.
+     */
+    public static getCurrentStepWithRedirectResult(redirectResult: string) {
+      return (options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) => {
+        return this.post({ ...this.currentStepBody(), _redirect_result: redirectResult }, options)
+      }
+    }
+
+    /**
      * Current-step request that also carries a redirect outcome report. A redirect poll carries the success report
      * until the api answered; makeRequest sends the failure report when no candidate link was usable.
      */

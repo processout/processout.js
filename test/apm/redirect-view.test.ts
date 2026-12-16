@@ -3,7 +3,9 @@ import { loadApmRedirectView } from "../support/loadNamespace"
 
 const URL = "https://pay.example/redirect"
 
-function setup(opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean } = {}) {
+function setup(
+  opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean; flow?: string } = {},
+) {
   const ns = loadApmRedirectView()
   const handler = opts.handler === undefined ? { cancel: vi.fn() } : opts.handler
   const stops: Array<ReturnType<typeof vi.fn>> = []
@@ -23,13 +25,16 @@ function setup(opts: { handler?: any | null; redirect?: any; actionId?: string |
     return cancel
   })
   ns.APIImpl.getCurrentStep = vi.fn()
-  const calls: Array<{ success: () => void; error: (err: any) => void }> = []
+  const resultLoader = vi.fn()
+  ns.APIImpl.getCurrentStepWithRedirectResult = vi.fn(() => resultLoader)
+  const calls: Array<{ success: (token?: unknown) => void; error: (err: any) => void }> = []
   const events = { emit: vi.fn(), on: vi.fn() }
   const page = { load: vi.fn(), criticalFailure: vi.fn() }
   ns.ContextImpl.instance.initialise({
     events,
     page,
     redirect: opts.redirect || {},
+    flow: opts.flow,
     poClient: {
       handleAction: vi.fn((_url: string, success: () => void, error: (err: any) => void) => {
         calls.push({ success, error })
@@ -44,7 +49,7 @@ function setup(opts: { handler?: any | null; redirect?: any; actionId?: string |
     },
     ...(opts.reloadedByRedirectPoll ? { reloadedByRedirectPoll: true } : {}),
   })
-  return { ns, view, handler, stops, polls, calls, events, page, checks, cancels }
+  return { ns, view, resultLoader, handler, stops, polls, calls, events, page, checks, cancels }
 }
 
 const emitted = (events: any, name: string) => events.emit.mock.calls.filter((c: any[]) => c[0] === name)
@@ -52,6 +57,32 @@ const emitted = (events: any, name: string) => events.emit.mock.calls.filter((c:
 describe("APMViewRedirect polling", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it("tokenization: a gway_req_ token from the handler goes to the next step as the redirect result", () => {
+    const { view, ns, calls, page, resultLoader } = setup({ flow: "tokenization" })
+    view.handleRedirectClick()
+    calls[0].success("gway_req_abc")
+    expect(ns.APIImpl.getCurrentStepWithRedirectResult).toHaveBeenCalledWith("gway_req_abc")
+    expect(page.load).toHaveBeenCalledTimes(1)
+    expect(page.load).toHaveBeenCalledWith(resultLoader)
+    expect(page.load).not.toHaveBeenCalledWith(ns.APIImpl.getCurrentStep)
+  })
+
+  it.each([[undefined], [""], ["other_abc"], [42]])("tokenization: token %j loads the plain current step", (token) => {
+    const { view, ns, calls, page } = setup({ flow: "tokenization" })
+    view.handleRedirectClick()
+    calls[0].success(token)
+    expect(ns.APIImpl.getCurrentStepWithRedirectResult).not.toHaveBeenCalled()
+    expect(page.load).toHaveBeenCalledWith(ns.APIImpl.getCurrentStep)
+  })
+
+  it("authorization: a gway_req_ token is ignored", () => {
+    const { view, ns, calls, page } = setup({ flow: "authorization" })
+    view.handleRedirectClick()
+    calls[0].success("gway_req_abc")
+    expect(ns.APIImpl.getCurrentStepWithRedirectResult).not.toHaveBeenCalled()
+    expect(page.load).toHaveBeenCalledWith(ns.APIImpl.getCurrentStep)
   })
 
   it("starts pollRedirect with the action_id and the url on click", () => {

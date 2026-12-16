@@ -224,7 +224,7 @@ module ProcessOut {
       }
       const handler = ContextImpl.context.poClient.handleAction(
         this.props.config.redirect.url,
-        () => {
+        (token?: unknown) => {
             if (isStale()) {
               return
             }
@@ -235,7 +235,15 @@ module ProcessOut {
             }
             this.stepCompleted = true
             ContextImpl.context.events.emit('redirect-completed')
-            ContextImpl.context.page.load(APIImpl.getCurrentStep)
+            if (
+              ContextImpl.context.flow === 'tokenization' &&
+              typeof token === 'string' &&
+              token.indexOf('gway_req_') === 0
+            ) {
+              ContextImpl.context.page.load(APIImpl.getCurrentStepWithRedirectResult(token))
+            } else {
+              ContextImpl.context.page.load(APIImpl.getCurrentStep)
+            }
         },
         (err) => {
           if (isStale()) {

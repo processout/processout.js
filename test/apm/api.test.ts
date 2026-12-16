@@ -115,6 +115,50 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
+  describe("redirect result", () => {
+    it("getCurrentStepWithRedirectResult posts _redirect_result to the tokenize endpoint with the step body", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(apiRequest.mock.calls[0][0]).toBe("POST")
+      expect(apiRequest.mock.calls[0][1]).toBe("customers/cust_test/apm-tokens/tok_test/tokenize")
+      expect(apiRequest.mock.calls[0][2].gateway_configuration_id).toBe("gway_conf_test")
+      expect(apiRequest.mock.calls[0][2]._redirect_result).toBe("gway_req_x")
+    })
+
+    it("the poll after a PENDING answer does not repeat _redirect_result", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      // First poll fires after the 3s minimum backoff
+      vi.advanceTimersByTime(3000)
+
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(apiRequest.mock.calls[0][2]._redirect_result).toBe("gway_req_x")
+      expect(apiRequest.mock.calls[1][2]).not.toHaveProperty("_redirect_result")
+      expect(apiRequest.mock.calls[1][2].gateway_configuration_id).toBe("gway_conf_test")
+    })
+
+    it("the retry after a network error keeps _redirect_result", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      apiRequest
+        .mockImplementationOnce((_method, _endpoint, _data, _onSuccess, onError) =>
+          onError({ status: 0 }, undefined, "processout-js.network-issue"),
+        )
+        .mockImplementationOnce((_method, _endpoint, _data, onSuccess) =>
+          onSuccess({ success: true, state: "PENDING" }),
+        )
+      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      // Retry fires after 1s; PENDING then keeps polling (first poll after 3s), so stop before it
+      vi.advanceTimersByTime(1000)
+
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      for (const call of apiRequest.mock.calls) {
+        expect(call[2]._redirect_result).toBe("gway_req_x")
+      }
+    })
+  })
+
   describe("client secret", () => {
     it("is passed to every apiRequest call when set", () => {
       const { ns, apiRequest } = setup({ clientSecret: "secret_x" })
