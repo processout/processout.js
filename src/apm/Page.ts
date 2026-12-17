@@ -130,6 +130,11 @@ module ProcessOut {
     }
 
     cleanUp() {
+      if (this.currentView) {
+        this.currentView.unmount()
+        this.currentView = null
+      }
+
       if (!this.hostElement.firstChild) {
         return
       }

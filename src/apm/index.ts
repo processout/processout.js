@@ -25,6 +25,8 @@ module ProcessOut {
           ThemeImpl.instance.update(theme)
         }
 
+        APIImpl.resetForNewInstance();
+
         ContextImpl.instance.initialise({
           allowCancelation: true,
           ...data,
