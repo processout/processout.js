@@ -394,6 +394,30 @@ describe("APM API buy and tokenize", () => {
       ...extra,
     })
 
+    it("keeps the cached actions when a merchant mutates the success event availableActions", () => {
+      const { ns, emit, apiRequest } = setup({ success: { enabled: false } }, { ...finalizable, available_actions: ["CAPTURE"] })
+      ns.APIImpl.initialise({})
+      emit.mock.calls[0][1].availableActions.shift()
+      apiRequest.mockClear()
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(apmSuccess({ state: "SUCCESS" })))
+      const { onError } = run(ns, "CAPTURE")
+      expect(onError).not.toHaveBeenCalled()
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+    })
+
+    it("keeps the cached actions when a merchant mutates the finalize availableActions", () => {
+      const { ns, apiRequest } = setupFinalizable(
+        {},
+        { success: true, state: "CUSTOMER_ACTIONS_COMPLETED", available_actions: ["AUTHORIZE"] },
+        apmSuccess({ state: "AUTHORIZED", available_actions: ["CAPTURE"] }),
+      )
+      const first = run(ns, "AUTHORIZE")
+      first.onDone.mock.calls[0][0].availableActions.length = 0
+      const second = run(ns, "CAPTURE")
+      expect(second.onError).not.toHaveBeenCalled()
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+    })
+
     it("initialise resets available actions from a previous session", () => {
       const { ns, apiRequest } = setupFinalizable()
       apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))

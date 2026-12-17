@@ -474,7 +474,7 @@ module ProcessOut {
           }
 
           if (generation === FINALIZE_GENERATION && context === ContextImpl.context) {
-            LAST_AVAILABLE_ACTIONS = { invoiceId, actions: apm.available_actions || [] };
+            LAST_AVAILABLE_ACTIONS = { invoiceId, actions: (apm.available_actions || []).slice() };
           }
 
           const result: APMFinalizationResult = { paymentState: apm.state };
@@ -629,7 +629,7 @@ module ProcessOut {
           if (context === ContextImpl.context) {
             LAST_AVAILABLE_ACTIONS = {
               invoiceId: context.invoiceId,
-              actions: (apiResponse as APISuccessBase).available_actions || [],
+              actions: ((apiResponse as APISuccessBase).available_actions || []).slice(),
             };
           }
 
