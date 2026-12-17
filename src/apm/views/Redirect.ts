@@ -2,7 +2,9 @@ module ProcessOut {
   const { div } = elements;
   interface RedirectProps {
     config: APIRedirectBase & Partial<PaymentContext>,
-    elements?: APIElements<FormFieldResult>
+    elements?: APIElements<FormFieldResult>,
+    /** The step was reloaded by the redirect poll or the tab-close check: headless mode must not auto-open another tab. */
+    reloadedByRedirectPoll?: boolean
   }
 
   export class APMViewRedirect extends APMViewImpl<RedirectProps> {
@@ -44,8 +46,29 @@ module ProcessOut {
     protected componentDidMount(): void {
       const headless = ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
       if (headless && !this.headlessManualFallback) {
+        if (this.props.reloadedByRedirectPoll) {
+          // A tab opened here without a user gesture could start a loop of tabs: let the customer open it
+          this.enterPopupBlockedFallback()
+          return
+        }
         this.handleRedirectClick()
       }
+    }
+
+    private enterPopupBlockedFallback() {
+      const redir = ContextImpl.context.redirect
+      this.headlessManualFallback = true
+      // popupBlockedOverlay: true (default) → mount SDK Pay button overlay on document.body,
+      //                               always visible regardless of container visibility.
+      // popupBlockedOverlay: false → suppress SDK overlay; merchant handles redirect-popup-blocked.
+      if (!redir || redir.popupBlockedOverlay !== false) {
+        this.showPopupBlockedFallbackOverlay()
+      }
+      // Always emit so merchants can provide their own UI if needed.
+      // retry() must be called from a real user-gesture handler.
+      ContextImpl.context.events.emit('redirect-popup-blocked', {
+        retry: this.handleRedirectClick.bind(this),
+      })
     }
 
     private showPopupBlockedFallbackOverlay() {
@@ -116,18 +139,7 @@ module ProcessOut {
       const headless = redir && redir.enableHeadlessMode
       if (headless) {
         if (!this.headlessManualFallback && failure.code === 'customer.popup-blocked') {
-          this.headlessManualFallback = true
-          // popupBlockedOverlay: true (default) → mount SDK Pay button overlay on document.body,
-          //                               always visible regardless of container visibility.
-          // popupBlockedOverlay: false → suppress SDK overlay; merchant handles redirect-popup-blocked.
-          if (!redir || redir.popupBlockedOverlay !== false) {
-            this.showPopupBlockedFallbackOverlay()
-          }
-          // Always emit so merchants can provide their own UI if needed.
-          // retry() must be called from a real user-gesture handler.
-          ContextImpl.context.events.emit('redirect-popup-blocked', {
-            retry: this.handleRedirectClick.bind(this),
-          })
+          this.enterPopupBlockedFallback()
           return
         }
         if (this.headlessManualFallback) {
@@ -146,6 +158,16 @@ module ProcessOut {
         return
       }
       ContextImpl.context.events.emit('failure', { failure })
+    }
+
+    /**
+     * The redirect poll and the tab-close check need an action id. Without one the backend is the legacy module/apm,
+     * where even one poll can call the gateway early (e.g. create_token on legacy tokenization) and a 5xx or 429
+     * answer would close the PSP tab: the widget then only waits for the tab, as before polling existed.
+     */
+    private canPollStep(): boolean {
+      const actionId = this.props.config.action_id
+      return typeof actionId === 'string' && actionId !== ''
     }
 
     handleRedirectClick() {
@@ -186,7 +208,7 @@ module ProcessOut {
             return
           }
           const meta = err.metadata as { reason?: string } | undefined
-          if (err.code === 'customer.canceled' && meta && meta.reason === 'tab_closed') {
+          if (this.canPollStep() && err.code === 'customer.canceled' && meta && meta.reason === 'tab_closed') {
             // The tab may have been closed after the payment finished elsewhere: look once before failing
             this.cancelLastCheck()
             const checkId = this.lastCheckId
@@ -200,6 +222,7 @@ module ProcessOut {
                   this.cancelLastRedirectCheck = null
                   this.stepCompleted = true
                   ContextImpl.context.events.emit('redirect-completed')
+                  APIImpl.markReloadAfterRedirectPoll()
                   ContextImpl.context.page.load(APIImpl.getCurrentStep)
                 },
                 onUnchanged: () => {
@@ -219,7 +242,7 @@ module ProcessOut {
       )
 
       // A blocked pop-up returns null (the error callback already ran): no polling then.
-      if (handler) {
+      if (handler && this.canPollStep()) {
         this.stopRedirectPolling = APIImpl.pollRedirect(
           { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
           () => {
@@ -227,6 +250,7 @@ module ProcessOut {
             this.stepCompleted = true
             handler.cancel({ silent: true })
             ContextImpl.context.events.emit('redirect-completed')
+            APIImpl.markReloadAfterRedirectPoll()
             ContextImpl.context.page.load(APIImpl.getCurrentStep)
           },
         )

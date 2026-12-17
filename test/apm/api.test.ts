@@ -1512,6 +1512,10 @@ describe("APM API buy and tokenize", () => {
           apiRequest => reply(apiRequest, { success: false, error_type: "PaymentSimultaneouslyProcessedError", message: "busy" }, { status: 409 }),
         ],
         ["status 503 with a body", apiRequest => reply(apiRequest, {}, { status: 503 })],
+        ["status 500 with a body", apiRequest => reply(apiRequest, {}, { status: 500 })],
+        ["status 429 with a body", apiRequest => reply(apiRequest, {}, { status: 429 })],
+        ["status 429 on the error callback", apiRequest => failWith(apiRequest, { status: 429 })],
+        ["status 200 with an empty object", apiRequest => reply(apiRequest, {}, { status: 200 })],
       ]
 
       for (const [name, fail] of networkErrors) {
@@ -1553,6 +1557,24 @@ describe("APM API buy and tokenize", () => {
         failWith(apiRequest, { status: 502 })
         ns.APIImpl.getCurrentStep({ serviceRetries: 0, onFailure })
         expect(onFailure).toHaveBeenCalledTimes(1)
+      })
+
+      it("a 400 error answer leaves", () => {
+        const { apiRequest, onLeft } = start()
+        reply(apiRequest, { success: false, error_type: "request.bad", message: "no" }, { status: 400 })
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("a 410 FAILED answer leaves", () => {
+        const { apiRequest, onLeft } = start()
+        reply(apiRequest, { success: true, state: "FAILED" }, { status: 410 })
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
       })
 
       // Documented choice: any other api answer (4xx, 404, 401) is an answer, not a retry; the reload shows the outcome
@@ -1725,6 +1747,9 @@ describe("APM API buy and tokenize", () => {
         ["status 0", (apiRequest: any) => failWith(apiRequest, { status: 0 })],
         ["status 409", (apiRequest: any) => failWith(apiRequest, { status: 409 })],
         ["status 502", (apiRequest: any) => failWith(apiRequest, { status: 502 })],
+        ["status 429", (apiRequest: any) => failWith(apiRequest, { status: 429 })],
+        ["status 429 with a body", (apiRequest: any) => reply(apiRequest, {}, { status: 429 })],
+        ["an empty object answer", (apiRequest: any) => reply(apiRequest, {}, { status: 200 })],
       ] as Array<[string, (apiRequest: any) => void]>) {
         it(`${name} calls onUnchanged with no retry`, () => {
           const { ns, apiRequest } = setup()
@@ -2004,6 +2029,58 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
+  describe("page load after the redirect poll", () => {
+    const loadRedirect = (ns: Record<string, any>, render: any) => {
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      ns.ContextImpl.context.page = { render }
+      page.load(({ onSuccess }: any) => onSuccess({ state: "REDIRECT", redirect: { url: "https://pay.example" } }))
+    }
+
+    it("passes reloadedByRedirectPoll to the redirect view only on the load after a mark", () => {
+      const { ns } = setup()
+      const render = vi.fn()
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      loadRedirect(ns, render)
+      loadRedirect(ns, render)
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewRedirect)
+      expect(render.mock.calls[0][1].reloadedByRedirectPoll).toBe(true)
+      expect(render.mock.calls[1][1].reloadedByRedirectPoll).toBeUndefined()
+    })
+
+    it("does not pass reloadedByRedirectPoll to a redirect answer that follows a pending answer", () => {
+      const { ns } = setup()
+      const render = vi.fn()
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      ns.ContextImpl.context.page = { render }
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      page.load(({ onSuccess }: any) => {
+        onSuccess({ state: "PENDING" })
+        onSuccess({ state: "REDIRECT", redirect: { url: "https://pay.example" } })
+      })
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
+      expect(render.mock.calls[1][0]).toBe(ns.APMViewRedirect)
+      expect(render.mock.calls[1][1].reloadedByRedirectPoll).toBeUndefined()
+    })
+
+    it("a load queued while the page is not ready takes the mark when it runs", () => {
+      const { ns } = setup()
+      const render = vi.fn()
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = false
+      page.pendingOperations = []
+      ns.ContextImpl.context.page = { render }
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      page.load(({ onSuccess }: any) => onSuccess({ state: "REDIRECT", redirect: { url: "https://pay.example" } }))
+      expect(render).not.toHaveBeenCalled()
+      page.isReady = true
+      page.executePendingOperations()
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewRedirect)
+      expect(render.mock.calls[0][1].reloadedByRedirectPoll).toBe(true)
+    })
+  })
+
   describe("success view once and per context", () => {
     const manual = {
       success: { enabled: true, autoDismissDuration: 3, manualDismissDuration: 60, requiresAction: true },
@@ -2121,6 +2198,20 @@ describe("APM API buy and tokenize", () => {
       })
       return emit
     }
+
+    it("the reload mark is cleared by the reset", () => {
+      const { ns } = setup()
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      ns.APIImpl.resetForNewInstance()
+      expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(false)
+    })
+
+    it("taking the reload mark clears it", () => {
+      const { ns } = setup()
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(true)
+      expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(false)
+    })
 
     it("a scheduled poll does not fire after the reset", () => {
       const { ns, apiRequest } = setup()

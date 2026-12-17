@@ -46,6 +46,8 @@ module ProcessOut {
         return;
       }
 
+      // Applies to the first answer of this load only: later background poll answers must not carry it
+      let reloadedByRedirectPoll = APIImpl.takeReloadAfterRedirectPoll();
       let hasConfirmedPending = true;
 
       if (ContextImpl.context.confirmation.requiresAction) {
@@ -55,12 +57,18 @@ module ProcessOut {
       (request.bind(APIImpl) as APIRequest)({
         hasConfirmedPending,
         onSuccess: ({ elements, ...config }) => {
+          const reloaded = reloadedByRedirectPoll
+          reloadedByRedirectPoll = false
           const previousState = this.state
           this.state = config.state
           callback && callback(null, this.state);
 
           if (config.state === 'REDIRECT') {
-            ContextImpl.context.page.render(APMViewRedirect, { elements, config: config as APIRedirectBase & Partial<PaymentContext> })
+            ContextImpl.context.page.render(APMViewRedirect, {
+              elements,
+              config: config as APIRedirectBase & Partial<PaymentContext>,
+              ...(reloaded ? { reloadedByRedirectPoll: true } : {}),
+            })
             return
           }
 
@@ -84,6 +92,7 @@ module ProcessOut {
           }
         },
         onError: ({ elements, ...config }) => {
+          reloadedByRedirectPoll = false
           this.state = config.state
           callback && callback(config.error);
           ContextImpl.context.page.render(APMViewNextSteps, { elements, config })

@@ -3,7 +3,7 @@ import { loadApmRedirectView } from "../support/loadNamespace"
 
 const URL = "https://pay.example/redirect"
 
-function setup(opts: { handler?: any | null; redirect?: any } = {}) {
+function setup(opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean } = {}) {
   const ns = loadApmRedirectView()
   const handler = opts.handler === undefined ? { cancel: vi.fn() } : opts.handler
   const stops: Array<ReturnType<typeof vi.fn>> = []
@@ -38,7 +38,11 @@ function setup(opts: { handler?: any | null; redirect?: any } = {}) {
     },
   })
   const view = new ns.APMViewRedirect(null, null, {
-    config: { action_id: "act_1", redirect: { url: URL } },
+    config: {
+      ...(opts.actionId === null ? {} : { action_id: opts.actionId === undefined ? "act_1" : opts.actionId }),
+      redirect: { url: URL },
+    },
+    ...(opts.reloadedByRedirectPoll ? { reloadedByRedirectPoll: true } : {}),
   })
   return { ns, view, handler, stops, polls, calls, events, page, checks, cancels }
 }
@@ -251,5 +255,119 @@ describe("APMViewRedirect last poll after the tab was closed", () => {
     expect(calls).toHaveLength(1)
     expect(ns.APIImpl.pollRedirect).toHaveBeenCalledTimes(1)
     expect(page.load).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("APMViewRedirect without an action id (legacy backend)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    return () => void vi.useRealTimers()
+  })
+
+  const closed = { code: "customer.canceled", message: "closed", metadata: { reason: "tab_closed" } }
+
+  for (const actionId of [null, ""]) {
+    const label = actionId === null ? "no action_id" : "an empty action_id"
+
+    it(`${label}: sends no request while the tab is open`, () => {
+      const { view, ns } = setup({ actionId })
+      view.handleRedirectClick()
+      vi.advanceTimersByTime(300000)
+      expect(ns.APIImpl.pollRedirect).not.toHaveBeenCalled()
+      expect(ns.APIImpl.checkRedirectOnce).not.toHaveBeenCalled()
+    })
+
+    it(`${label}: closing the tab fails at once without a request`, () => {
+      const { view, ns, calls, events } = setup({ actionId })
+      view.handleRedirectClick()
+      calls[0].error(closed)
+      expect(ns.APIImpl.checkRedirectOnce).not.toHaveBeenCalled()
+      expect(ns.APIImpl.pollRedirect).not.toHaveBeenCalled()
+      expect(emitted(events, "failure")).toEqual([
+        ["failure", { failure: { message: "closed", code: "customer.canceled" } }],
+      ])
+    })
+  }
+})
+
+describe("APMViewRedirect reload after the redirect poll", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const closed = { code: "customer.canceled", message: "closed", metadata: { reason: "tab_closed" } }
+  const headless = { enableHeadlessMode: true }
+
+  it("headless mount opens the tab on its own without the prop", () => {
+    const { view, calls } = setup({ redirect: headless })
+    ;(view as any).showPopupBlockedFallbackOverlay = vi.fn()
+    ;(view as any).componentDidMount()
+    expect(calls).toHaveLength(1)
+  })
+
+  it("headless mount after a poll reload opens no tab and takes the popup-blocked path", () => {
+    const { view, calls, events } = setup({ redirect: headless, reloadedByRedirectPoll: true })
+    const overlay = vi.fn()
+    ;(view as any).showPopupBlockedFallbackOverlay = overlay
+    ;(view as any).componentDidMount()
+    expect(calls).toHaveLength(0)
+    expect(overlay).toHaveBeenCalledTimes(1)
+    const blocked = emitted(events, "redirect-popup-blocked")
+    expect(blocked).toHaveLength(1)
+    expect(typeof blocked[0][1].retry).toBe("function")
+  })
+
+  it("popupBlockedOverlay false shows no overlay but still emits the event", () => {
+    const { view, calls, events } = setup({
+      redirect: { ...headless, popupBlockedOverlay: false },
+      reloadedByRedirectPoll: true,
+    })
+    const overlay = vi.fn()
+    ;(view as any).showPopupBlockedFallbackOverlay = overlay
+    ;(view as any).componentDidMount()
+    expect(calls).toHaveLength(0)
+    expect(overlay).not.toHaveBeenCalled()
+    expect(emitted(events, "redirect-popup-blocked")).toHaveLength(1)
+  })
+
+  it("retry from the popup-blocked event opens the tab", () => {
+    const { view, calls, events } = setup({ redirect: headless, reloadedByRedirectPoll: true })
+    ;(view as any).showPopupBlockedFallbackOverlay = vi.fn()
+    ;(view as any).componentDidMount()
+    emitted(events, "redirect-popup-blocked")[0][1].retry()
+    expect(calls).toHaveLength(1)
+  })
+
+  it("a non headless mount with the prop does nothing", () => {
+    const { view, calls, events } = setup({ reloadedByRedirectPoll: true })
+    ;(view as any).componentDidMount()
+    expect(calls).toHaveLength(0)
+    expect(emitted(events, "redirect-popup-blocked")).toHaveLength(0)
+  })
+
+  it("the redirect poll marks the reload before loading the step", () => {
+    const { view, ns, polls, page } = setup()
+    page.load.mockImplementation(() => expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(true))
+    view.handleRedirectClick()
+    polls[0].onLeft()
+    expect(page.load).toHaveBeenCalledTimes(1)
+  })
+
+  it("the tab-close check marks the reload before loading the step", () => {
+    const { view, ns, calls, checks, page } = setup()
+    page.load.mockImplementation(() => expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(true))
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    checks[0].callbacks.onLeft()
+    expect(page.load).toHaveBeenCalledTimes(1)
+  })
+
+  it("the redirect tab posting back does not mark the reload", () => {
+    const { view, ns, calls, page } = setup()
+    view.handleRedirectClick()
+    calls[0].success()
+    expect(page.load).toHaveBeenCalledTimes(1)
+    expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(false)
   })
 })

@@ -204,7 +204,7 @@ module ProcessOut {
     serviceRetries?: number
     /**
      * Internal: when set, called instead of onFailure when the request got no usable answer from the api (network
-     * error after retries, 5xx) or the api was busy (409). See APIImpl.pollRedirect.
+     * error after retries, 5xx), the api was busy (409, 429) or the answer cannot be interpreted. See APIImpl.pollRedirect.
      */
     onNetworkFailure?: () => void,
     /** Internal: token of the redirect poll chain that issued the request, see APIImpl.pollRedirect. */
@@ -255,6 +255,8 @@ module ProcessOut {
   let POLLING_OWNER: number | null = null
   /** stop() of the latest redirect poll chain, so a new chain can end the previous one. */
   let REDIRECT_POLL_STOP: (() => void) | null = null
+  /** Set when the redirect poll or the tab-close check reloads the step: the next load must not auto-open another tab. */
+  let RELOAD_AFTER_REDIRECT_POLL = false
 
   /**
    * Compares two redirect urls by origin and path only: the api may put a fresh token in the query or hash of every
@@ -780,8 +782,20 @@ module ProcessOut {
           }
 
           // apiRequest hands every completed http answer to this callback, whatever its status; only a request that
-          // is dead (no answer) reaches the error callback. 409 is the api lock being busy (PaymentSimultaneouslyProcessedError).
-          if (internalOptions.onNetworkFailure && req && (req.status === 409 || req.status > 500)) {
+          // is dead (no answer) reaches the error callback. 409 is the api lock being busy (PaymentSimultaneouslyProcessedError),
+          // 429 is rate limiting and 5xx is a server error.
+          if (internalOptions.onNetworkFailure && req && (req.status === 409 || req.status === 429 || req.status >= 500)) {
+            reportNetworkFailure();
+            return;
+          }
+
+          // An answer that is not a plain object, or has neither a state nor success: false (e.g. an empty body from
+          // a proxy page), cannot tell where the payment is: retry instead of ending the step.
+          if (
+            internalOptions.onNetworkFailure &&
+            (!apiResponse || typeof apiResponse !== 'object' || Array.isArray(apiResponse) ||
+              (!('state' in apiResponse) && (apiResponse as any).success !== false))
+          ) {
             reportNetworkFailure();
             return;
           }
@@ -1018,7 +1032,7 @@ module ProcessOut {
             return
           }
 
-          if (internalOptions.onNetworkFailure && (req.status === 0 || req.status === 409 || req.status > 500)) {
+          if (internalOptions.onNetworkFailure && (req.status === 0 || req.status === 409 || req.status === 429 || req.status >= 500)) {
             reportNetworkFailure();
             return;
           }
@@ -1104,6 +1118,19 @@ module ProcessOut {
       APIImpl.cancelPolling();
       LAST_AVAILABLE_ACTIONS = { invoiceId: undefined, actions: [] };
       FINALIZE_GENERATION++;
+      RELOAD_AFTER_REDIRECT_POLL = false;
+    }
+
+    /** Marks that the next load is a reload caused by the redirect poll or the tab-close check. */
+    public static markReloadAfterRedirectPoll(): void {
+      RELOAD_AFTER_REDIRECT_POLL = true;
+    }
+
+    /** Returns whether the next load was marked, and clears the mark so it applies to one load only. */
+    public static takeReloadAfterRedirectPoll(): boolean {
+      const marked = RELOAD_AFTER_REDIRECT_POLL;
+      RELOAD_AFTER_REDIRECT_POLL = false;
+      return marked;
     }
 
     public static cancelPolling(): void {
@@ -1126,8 +1153,9 @@ module ProcessOut {
      * baseline describes the step the customer is on: with an actionId the payment is still on it while the answers
      * carry the same action_id, otherwise while the answer is a REDIRECT to the same url.
      * onLeftRedirect is called once when the payment left that step, when an answer is a validation or api error
-     * (the caller reloads the step, which shows the real outcome). Network errors, 5xx and 409 (api busy) are retried
-     * at the next backoff step. Reaching confirmation.timeout ends the chain silently. Returns stop(), which only
+     * (the caller reloads the step, which shows the real outcome). Network errors, 5xx, 409 and 429 (api busy) and
+     * answers that cannot be interpreted (not an object, no state and not success: false) are retried at the next
+     * backoff step. Reaching confirmation.timeout ends the chain silently. Returns stop(), which only
      * cancels this chain: a newer request (e.g. the reload) is left alone.
      */
     public static pollRedirect(baseline: { actionId?: string, redirectUrl: string }, onLeftRedirect: () => void): () => void {
@@ -1246,7 +1274,8 @@ module ProcessOut {
      * Polls the payment once, at once, to learn whether it left the redirect step (used when the redirect tab was
      * closed). Calls exactly one callback: onLeft when the payment left the step or an answer is a validation or api
      * error (the caller reloads the step, which shows the real outcome), onUnchanged when it is still on the step or
-     * the request failed on the network (status 0, 409, 5xx). Stops a running redirect poll chain first.
+     * the request failed on the network (status 0, 409, 429, 5xx) or the answer cannot be interpreted. Stops a
+     * running redirect poll chain first.
      * Returns cancel(), which drops the answer and leaves a newer request alone.
      */
     public static checkRedirectOnce(
