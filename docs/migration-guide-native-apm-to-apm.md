@@ -100,7 +100,7 @@ The configuration options have been restructured into nested objects:
 | *(new)* | `saveSource` | Authorization only. Save the payment method as a customer token on the first payment (requires `clientSecret`) |
 | *(new)* | `clientSecret` | Authorization only. The invoice's `client_secret`, sent on every request |
 
-The api creates the token only when the invoice has a customer. If `customerTokenId` (pay with token) is also given, the api ignores `saveSource`.
+The api creates the token only when the invoice has a customer. If `customerTokenId` (pay with token) is also given, the api ignores `saveSource`. Saving the payment method needs the APM sessions backend. The legacy APM backend ignores `saveSource`, and the payment still succeeds without a token. So check for `customerTokenId` on the `success` event before you treat the payment method as saved.
 
 ### 4. Update Theming
 
