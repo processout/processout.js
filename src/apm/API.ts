@@ -248,7 +248,22 @@ module ProcessOut {
     return response && Array.isArray(response.alternative_redirects) ? response.alternative_redirects : [];
   }
 
-  const isHttpUrl = (url: unknown): boolean => typeof url === 'string' && /^https?:\/\//i.test(url);
+  // Without a URL constructor (ie8) the parse check is skipped and only the regex checks apply
+  // The parse check is best-effort for deep links: browsers parse non-special schemes differently (older Chrome accepts
+  // `revolut://[`), so it can only let a malformed link through, never reject a valid one.
+  const isParsableUrl = (url: string): boolean => {
+    if (typeof URL !== 'function') {
+      return true;
+    }
+    try {
+      new URL(url);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  const isHttpUrl = (url: unknown): boolean => typeof url === 'string' && /^https?:\/\//i.test(url) && isParsableUrl(url);
 
   /**
    * The url of a deep link reaches window.open, so schemes that run script or expose local or in-page content
@@ -263,13 +278,14 @@ module ProcessOut {
     // Browsers strip leading C0 control characters and spaces (not other whitespace such as NBSP) before parsing the scheme
     // eslint-disable-next-line no-control-regex
     const trimmed = url.replace(/^[\u0000- ]+/, '');
-    return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !BLOCKED_SCHEMES.test(trimmed);
+    return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !BLOCKED_SCHEMES.test(trimmed) && isParsableUrl(url);
   }
 
   /**
    * Picks the link the widget opens from `[redirect, ...alternative_redirects]`, skipping null entries.
-   * 1. The first web link: type 'web' or no type, with an http(s) URL.
-   * 2. Otherwise the first 'deep_link' whose URL has a scheme that is not blocked.
+   * 1. The first web link: type 'web' or no type, with an http(s) URL that parses.
+   * 2. Otherwise the first 'deep_link' whose URL has a scheme that is not blocked and parses.
+   * A URL that fails `new URL` is skipped (the parse check is skipped when URL is unavailable).
    * 3. Otherwise undefined. Unknown types are never returned.
    */
   export const selectRedirect = (response: { redirect?: Redirect, alternative_redirects?: Redirect[] }): Redirect | undefined => {
@@ -778,7 +794,12 @@ module ProcessOut {
           }
 
           const redirectResponse = apiResponse as { redirect?: Redirect, alternative_redirects?: Redirect[] };
-          if (apiResponse.state === 'NEXT_STEP_REQUIRED' && (redirectResponse.redirect || getAlternativeRedirects(redirectResponse).length > 0)) {
+          const hasRedirect = !!redirectResponse.redirect || getAlternativeRedirects(redirectResponse).length > 0;
+          const elements = (apiResponse as { elements?: unknown }).elements;
+          const hasElements = Array.isArray(elements) ? elements.length > 0 : !!elements;
+          // An empty alternative_redirects array with nothing else to show is a redirect step with no usable link
+          const emptyRedirectStep = Array.isArray(redirectResponse.alternative_redirects) && !hasRedirect && !hasElements;
+          if (apiResponse.state === 'NEXT_STEP_REQUIRED' && (hasRedirect || emptyRedirectStep)) {
             const selectedRedirect = selectRedirect(redirectResponse);
 
             if (!selectedRedirect) {
@@ -793,7 +814,7 @@ module ProcessOut {
                 host: window && window.location && window.location.host || '',
                 fileName: 'API.ts',
                 lineNumber: 0,
-                message: `${method} ${endpoint} returned no supported redirect, offered types: ${offered.join(', ')}`,
+                message: `${method} ${endpoint} returned no supported redirect, offered types: ${offered.length > 0 ? offered.join(', ') : 'none'}`,
                 category: 'APM - API'
               });
 

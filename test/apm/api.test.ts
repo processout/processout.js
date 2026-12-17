@@ -175,6 +175,32 @@ describe("APM API buy and tokenize", () => {
         expect(ns0().selectRedirect({ redirect: bad })).toBeUndefined()
       })
 
+      it("skips a malformed web url and picks the next valid link", () => {
+        const malformed = { hint: "h", url: "https://[", type: "web" }
+        expect(ns0().selectRedirect({ redirect: malformed, alternative_redirects: [web] })).toBe(web)
+        expect(ns0().selectRedirect({ redirect: malformed })).toBeUndefined()
+      })
+
+      it("skips a malformed deep link and picks the next valid one", () => {
+        for (const url of ["revolut://[", "app://a b%"]) {
+          const malformed = { hint: "h", url, type: "deep_link" }
+          expect(ns0().selectRedirect({ redirect: malformed, alternative_redirects: [deep] })).toBe(deep)
+          expect(ns0().selectRedirect({ redirect: malformed })).toBeUndefined()
+        }
+      })
+
+      it("falls back to the regex checks when the URL constructor is unavailable", () => {
+        vi.stubGlobal("URL", undefined)
+        try {
+          const malformed = { hint: "h", url: "https://[", type: "web" }
+          expect(ns0().selectRedirect({ redirect: malformed, alternative_redirects: [web] })).toBe(malformed)
+          const deepMalformed = { hint: "h", url: "revolut://[", type: "deep_link" }
+          expect(ns0().selectRedirect({ redirect: deepMalformed })).toBe(deepMalformed)
+        } finally {
+          vi.unstubAllGlobals()
+        }
+      })
+
       it("falls back to a deep-link redirect when no web link exists", () => {
         expect(ns0().selectRedirect({ redirect: deep, alternative_redirects: [] })).toBe(deep)
       })
@@ -310,6 +336,41 @@ describe("APM API buy and tokenize", () => {
           expect(onSuccess.mock.calls[0][0].redirect.url).toBe(deep.url)
         })
       }
+
+      for (const extra of [{}, { elements: [] }]) {
+        it(`fails when alternative_redirects is empty with no redirect and elements ${JSON.stringify(extra)}`, () => {
+          const { ns } = setup({}, nextStep({ alternative_redirects: [], ...extra }))
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onFailure })
+          expect(onSuccess).not.toHaveBeenCalled()
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+          expect(ns.ContextImpl.context.logger.error).toHaveBeenCalledTimes(1)
+          expect(ns.ContextImpl.context.logger.error.mock.calls[0][0].message).toContain("offered types: none")
+        })
+      }
+
+      it("renders the form step when alternative_redirects is empty but elements exist", () => {
+        const elements = [{ type: "form", parameters: { parameter_definitions: [] } }]
+        const { ns } = setup({}, nextStep({ alternative_redirects: [], elements }))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onSuccess, onFailure })
+        expect(onFailure).not.toHaveBeenCalled()
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        expect(onSuccess.mock.calls[0][0].state).toBe("NEXT_STEP_REQUIRED")
+      })
+
+      it("keeps legacy answers without alternative_redirects unchanged", () => {
+        const { ns } = setup({}, nextStep({}))
+        const onSuccess = vi.fn()
+        const onFailure = vi.fn()
+        ns.APIImpl.initialise({ onSuccess, onFailure })
+        expect(onFailure).not.toHaveBeenCalled()
+        expect(onSuccess).toHaveBeenCalledTimes(1)
+        expect(onSuccess.mock.calls[0][0].state).toBe("NEXT_STEP_REQUIRED")
+      })
 
       it("fails the same way for an answer after sendFormData", () => {
         const { ns } = setup({}, nextStep({ alternative_redirects: [qr] }))
