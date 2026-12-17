@@ -27,6 +27,15 @@ module ProcessOut {
     /** True once the step is done (polling, last check or the redirect tab itself) and is being reloaded: clicks and late callbacks are ignored. */
     private stepCompleted = false
 
+    /** True once the view was unmounted: clicks and late callbacks of the redirect are ignored. */
+    private unmounted = false
+
+    /** Bumped on every click, so callbacks of an older click are ignored. */
+    private clickId = 0
+
+    /** The handler of the latest click (null when the pop-up was blocked), cancelled silently on unmount. */
+    private currentHandler: { cancel: (options?: { silent?: boolean }) => void } | null = null
+
     styles = css`
       .redirect-headless-loading {
         justify-content: center;
@@ -111,8 +120,14 @@ module ProcessOut {
 
     protected componentWillUnmount(): void {
       super.componentWillUnmount()
+      this.unmounted = true
       this.endRedirectPolling()
       this.cancelLastCheck()
+      if (this.currentHandler) {
+        // Closes the redirect tab and removes the overlay, with no event and no telemetry
+        this.currentHandler.cancel({ silent: true })
+        this.currentHandler = null
+      }
     }
 
     private cancelLastCheck() {
@@ -171,12 +186,20 @@ module ProcessOut {
     }
 
     handleRedirectClick() {
+      if (this.unmounted) {
+        return
+      }
       if (this.stepCompleted) {
         // The step is being reloaded: a new redirect and polling chain would race with the reload
         return
       }
       this.endRedirectPolling()
       this.cancelLastCheck()
+      this.clickId++
+      const click = this.clickId
+      const context = ContextImpl.context
+      // The view was unmounted, a newer click started, or another widget replaced the context: do nothing
+      const isStale = () => this.unmounted || click !== this.clickId || ContextImpl.context !== context
       ContextImpl.context.events.emit('redirect-initiated')
       const pm = this.props.config.payment_method
       const actionOptions = pm
@@ -192,6 +215,9 @@ module ProcessOut {
       const handler = ContextImpl.context.poClient.handleAction(
         this.props.config.redirect.url,
         () => {
+            if (isStale()) {
+              return
+            }
             this.endRedirectPolling()
             this.cancelLastCheck()
             if (this.stepCompleted) {
@@ -202,6 +228,9 @@ module ProcessOut {
             ContextImpl.context.page.load(APIImpl.getCurrentStep)
         },
         (err) => {
+          if (isStale()) {
+            return
+          }
           this.endRedirectPolling()
           if (this.stepCompleted) {
             // The cancel comes from our own silent cancel after the polling completed the payment, or arrived late
@@ -216,7 +245,7 @@ module ProcessOut {
               { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
               {
                 onLeft: () => {
-                  if (checkId !== this.lastCheckId) {
+                  if (isStale() || checkId !== this.lastCheckId) {
                     return
                   }
                   this.cancelLastRedirectCheck = null
@@ -226,7 +255,7 @@ module ProcessOut {
                   ContextImpl.context.page.load(APIImpl.getCurrentStep)
                 },
                 onUnchanged: () => {
-                  if (checkId !== this.lastCheckId) {
+                  if (isStale() || checkId !== this.lastCheckId) {
                     return
                   }
                   this.cancelLastRedirectCheck = null
@@ -241,11 +270,16 @@ module ProcessOut {
         actionOptions,
       )
 
+      this.currentHandler = handler || null
+
       // A blocked pop-up returns null (the error callback already ran): no polling then.
       if (handler && this.canPollStep()) {
         this.stopRedirectPolling = APIImpl.pollRedirect(
           { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
           () => {
+            if (isStale()) {
+              return
+            }
             this.stopRedirectPolling = null
             this.stepCompleted = true
             handler.cancel({ silent: true })

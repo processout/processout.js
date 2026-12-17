@@ -371,3 +371,147 @@ describe("APMViewRedirect reload after the redirect poll", () => {
     expect(ns.APIImpl.takeReloadAfterRedirectPoll()).toBe(false)
   })
 })
+
+describe("APMViewRedirect stale callbacks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const closed = { code: "customer.canceled", message: "closed", metadata: { reason: "tab_closed" } }
+
+  it("unmount silently cancels the handler", () => {
+    const { view, handler } = setup()
+    view.handleRedirectClick()
+    view.componentWillUnmount()
+    expect(handler.cancel).toHaveBeenCalledTimes(1)
+    expect(handler.cancel).toHaveBeenCalledWith({ silent: true })
+  })
+
+  it("a late handler success after unmount emits nothing and does not reload", () => {
+    const { view, calls, events, page } = setup()
+    view.handleRedirectClick()
+    view.componentWillUnmount()
+    events.emit.mockClear()
+    calls[0].success()
+    expect(emitted(events, "redirect-completed")).toHaveLength(0)
+    expect(page.load).not.toHaveBeenCalled()
+  })
+
+  it("a late tab_closed error after unmount starts no check and emits no failure", () => {
+    const { view, ns, calls, events, page } = setup()
+    view.handleRedirectClick()
+    view.componentWillUnmount()
+    calls[0].error(closed)
+    expect(ns.APIImpl.checkRedirectOnce).not.toHaveBeenCalled()
+    expect(emitted(events, "failure")).toHaveLength(0)
+    expect(page.load).not.toHaveBeenCalled()
+  })
+
+  it("a late poll answer after unmount does nothing", () => {
+    const { view, polls, events, page } = setup()
+    view.handleRedirectClick()
+    view.componentWillUnmount()
+    polls[0].onLeft()
+    expect(emitted(events, "redirect-completed")).toHaveLength(0)
+    expect(page.load).not.toHaveBeenCalled()
+  })
+
+  it("a late last-check answer after unmount does nothing", () => {
+    const { view, calls, checks, events, page } = setup()
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    view.componentWillUnmount()
+    checks[0].callbacks.onLeft()
+    checks[0].callbacks.onUnchanged()
+    expect(emitted(events, "redirect-completed")).toHaveLength(0)
+    expect(emitted(events, "failure")).toHaveLength(0)
+    expect(page.load).not.toHaveBeenCalled()
+  })
+
+  it("the first click's tab_closed error after a second click does not stop the second polling", () => {
+    const { view, ns, stops, calls, events } = setup()
+    view.handleRedirectClick()
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(stops[1]).not.toHaveBeenCalled()
+    expect(ns.APIImpl.checkRedirectOnce).not.toHaveBeenCalled()
+    expect(emitted(events, "failure")).toHaveLength(0)
+    // The second click still works
+    calls[1].error(closed)
+    expect(stops[1]).toHaveBeenCalledTimes(1)
+    expect(ns.APIImpl.checkRedirectOnce).toHaveBeenCalledTimes(1)
+  })
+
+  it("the first click's success after a second click is ignored, the second one works", () => {
+    const { view, calls, events, page } = setup()
+    view.handleRedirectClick()
+    view.handleRedirectClick()
+    calls[0].success()
+    expect(page.load).not.toHaveBeenCalled()
+    calls[1].success()
+    expect(emitted(events, "redirect-completed")).toHaveLength(1)
+    expect(page.load).toHaveBeenCalledTimes(1)
+  })
+
+  it("a late success of the old click after a context switch does nothing on the new context", () => {
+    const { view, ns, calls, events, page } = setup()
+    view.handleRedirectClick()
+    const newEvents = { emit: vi.fn(), on: vi.fn() }
+    const newPage = { load: vi.fn(), criticalFailure: vi.fn() }
+    ns.ContextImpl.instance.initialise({ events: newEvents, page: newPage, redirect: {}, poClient: { handleAction: vi.fn() } })
+    events.emit.mockClear()
+    calls[0].success()
+    calls[0].error(closed)
+    expect(newEvents.emit).not.toHaveBeenCalled()
+    expect(newPage.load).not.toHaveBeenCalled()
+    expect(events.emit).not.toHaveBeenCalled()
+    expect(page.load).not.toHaveBeenCalled()
+  })
+
+  it("a click after unmount does nothing", () => {
+    const { view, ns } = setup()
+    view.componentWillUnmount()
+    view.handleRedirectClick()
+    expect(ns.ContextImpl.context.poClient.handleAction).not.toHaveBeenCalled()
+    expect(ns.APIImpl.pollRedirect).not.toHaveBeenCalled()
+  })
+
+  it("the normal path still works and the unmount after it is harmless", () => {
+    const { view, handler, calls, events, page } = setup()
+    view.handleRedirectClick()
+    calls[0].success()
+    view.componentWillUnmount()
+    expect(emitted(events, "redirect-completed")).toHaveLength(1)
+    expect(page.load).toHaveBeenCalledTimes(1)
+    expect(emitted(events, "failure")).toHaveLength(0)
+    expect(handler.cancel).toHaveBeenCalledWith({ silent: true })
+  })
+
+  it("headless popup-blocked retry starts a new handler and unmount silently cancels it", () => {
+    const { view, ns, events, polls } = setup({ redirect: { enableHeadlessMode: true } })
+    ;(view as any).showPopupBlockedFallbackOverlay = vi.fn()
+    const retryHandler = { cancel: vi.fn() }
+    let blockedFirst = true
+    const handleAction = vi.fn((_url: string, _success: () => void, error: (err: any) => void) => {
+      if (blockedFirst) {
+        blockedFirst = false
+        error({ code: "customer.popup-blocked", message: "blocked" })
+        return null
+      }
+      return retryHandler
+    })
+    ns.ContextImpl.context.poClient.handleAction = handleAction
+    ;(view as any).componentDidMount()
+    expect(handleAction).toHaveBeenCalledTimes(1)
+    expect(polls).toHaveLength(0)
+    const blocked = emitted(events, "redirect-popup-blocked")
+    expect(blocked).toHaveLength(1)
+
+    blocked[0][1].retry()
+    expect(handleAction).toHaveBeenCalledTimes(2)
+    expect(polls).toHaveLength(1)
+
+    view.componentWillUnmount()
+    expect(retryHandler.cancel).toHaveBeenCalledWith({ silent: true })
+  })
+})

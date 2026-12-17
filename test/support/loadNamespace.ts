@@ -275,7 +275,9 @@ export interface FakeElement {
 export function loadActionHandler(): {
   namespace: Record<string, any>
   createdElements: FakeElement[]
+  messageListeners: Array<(event: { data: string }) => void>
 } {
+  const messageListeners: Array<(event: { data: string }) => void> = []
   const createdElements: FakeElement[] = []
   const makeElement = (tagName: string): FakeElement => {
     const el: FakeElement = {
@@ -294,10 +296,20 @@ export function loadActionHandler(): {
     return el
   }
   const documentShim = { createElement: makeElement, createEvent: () => ({ initEvent() {} }) }
-  const windowShim = { addEventListener() {}, dispatchEvent() {}, focus() {} }
+  const windowShim = {
+    addEventListener(type: string, listener: (event: { data: string }) => void) {
+      if (type === "message") messageListeners.push(listener)
+    },
+    dispatchEvent() {},
+    focus() {},
+  }
   const translatorShim = { translateMessage: (_key: string, fallback: string) => fallback }
 
-  const js = compile("src/processout/actionhandler.ts")
+  const js = [
+    compile("src/processout/message.ts"),
+    `const { Message } = ProcessOut;`,
+    compile("src/processout/actionhandler.ts"),
+  ].join("\n")
   const moduleShim = { exports: {} as Record<string, any> }
   const run = new Function(
     "module",
@@ -310,7 +322,7 @@ export function loadActionHandler(): {
     `class MessageHub { constructor() {} }\nfunction Exception(code, message) { this.code = code; this.message = message; }\n${js}\nmodule.exports = ProcessOut;`,
   )
   run(moduleShim, moduleShim.exports, documentShim, windowShim, { userAgent: "" }, translatorShim)
-  return { namespace: moduleShim.exports, createdElements }
+  return { namespace: moduleShim.exports, createdElements, messageListeners }
 }
 
 /**
@@ -472,5 +484,53 @@ export function loadApmRedirectView(): Record<string, any> {
     `${js}\nmodule.exports = ProcessOut;`,
   )
   run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim)
+  return moduleShim.exports
+}
+
+/**
+ * Load the real `APMImpl` (`src/apm/index.ts`) on top of the APM context, storage, API client and utils, and
+ * return their `ProcessOut` namespace. The page, the events emitter and the theme are inert stand-ins: the page
+ * records its calls in `calls` so tests can assert nothing is rendered or loaded after `cleanUp()`.
+ */
+export function loadApmImpl(): Record<string, any> {
+  const js = [
+    compile("src/apm/utils.ts"),
+    `const { MIN_15 } = ProcessOut;`,
+    compile("src/apm/Context.ts"),
+    `const { ContextImpl } = ProcessOut;`,
+    compile("src/apm/Storage.ts"),
+    `const { storage } = ProcessOut;`,
+    `const COUNTRY_DICT = {};`,
+    compile("src/apm/API.ts"),
+    `const { APIImpl } = ProcessOut;`,
+    `const DEBUG = false;`,
+    `const ThemeImpl = { instance: { update() {} } };`,
+    `class APMEventsImpl { emit() {} on() {} off() {} }`,
+    `class APMPageImpl { constructor() { this.calls = [] } render() { this.calls.push("render") } load() { this.calls.push("load") } cleanUp() { this.calls.push("cleanUp") } }`,
+    compile("src/apm/index.ts"),
+  ].join("\n")
+
+  const store = new Map<string, string>()
+  const sessionStorageShim = {
+    getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  }
+  const windowShim = {
+    location: { host: "merchant.test" },
+    setTimeout: (...args: [any, any]) => setTimeout(...args),
+    clearTimeout: (id: any) => clearTimeout(id),
+  }
+
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "sessionStorage",
+    "navigator",
+    `${js}\nmodule.exports = ProcessOut;`,
+  )
+  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim, {})
   return moduleShim.exports
 }

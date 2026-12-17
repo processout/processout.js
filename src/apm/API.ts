@@ -1155,7 +1155,8 @@ module ProcessOut {
      * onLeftRedirect is called once when the payment left that step, when an answer is a validation or api error
      * (the caller reloads the step, which shows the real outcome). Network errors, 5xx, 409 and 429 (api busy) and
      * answers that cannot be interpreted (not an object, no state and not success: false) are retried at the next
-     * backoff step. Reaching confirmation.timeout ends the chain silently. Returns stop(), which only
+     * backoff step. Reaching confirmation.timeout ends the chain silently, and so does an answer that arrives after it
+     * (the customer is not sent back to the step then). Returns stop(), which only
      * cancels this chain: a newer request (e.g. the reload) is left alone.
      */
     public static pollRedirect(baseline: { actionId?: string, redirectUrl: string }, onLeftRedirect: () => void): () => void {
@@ -1208,6 +1209,10 @@ module ProcessOut {
 
       const leave = () => {
         if (!active) {
+          return;
+        }
+        if (timedOut()) {
+          end();
           return;
         }
         active = false;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { loadApmApi } from "../support/loadNamespace"
+import { loadApmApi, loadApmImpl } from "../support/loadNamespace"
 
 type Response = Record<string, any>
 
@@ -1602,6 +1602,37 @@ describe("APM API buy and tokenize", () => {
       expect(onLeft).not.toHaveBeenCalled()
     })
 
+    describe("an answer arriving after confirmation.timeout", () => {
+      // Holds the callbacks of the poll sent at 3000ms, then lets the timeout (10s) pass before answering
+      const startWithHeldPoll = () => {
+        const { apiRequest, onLeft } = start(undefined, undefined, { confirmation: { requiresAction: false, timeout: 10 } })
+        let held: { onSuccess: (data: any) => void, onError: (...args: any[]) => void } | undefined
+        apiRequest.mockImplementation((_m, _e, _d, onSuccess, onError) => {
+          held = { onSuccess, onError }
+        })
+        vi.advanceTimersByTime(3000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(8000)
+        return { apiRequest, onLeft, held: held! }
+      }
+
+      it("is ignored when it left the step", () => {
+        const { apiRequest, onLeft, held } = startWithHeldPoll()
+        held.onSuccess(redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(300000)
+        expect(onLeft).not.toHaveBeenCalled()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+
+      it("is ignored when it is an api error", () => {
+        const { apiRequest, onLeft, held } = startWithHeldPoll()
+        held.onError({ status: 400, response: { error_type: "request.x", message: "no" } }, undefined, "processout-js.x")
+        vi.advanceTimersByTime(300000)
+        expect(onLeft).not.toHaveBeenCalled()
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+      })
+    })
+
     describe("stop", () => {
       it("cancels the scheduled poll", () => {
         const { apiRequest, onLeft, stop } = start()
@@ -2178,11 +2209,8 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
-  // APMImpl is not loaded by the test loaders, so resetForNewInstance (called from its
-  // constructor right before the context is replaced) is tested directly.
-
-  // APMImpl is not loaded by the test loaders, so resetForNewInstance (called from its
-  // constructor right before the context is replaced) is tested directly.
+  // resetForNewInstance (called from the APMImpl constructor right before the context is replaced)
+  // is tested directly; APMImpl itself is covered by "APMImpl.cleanUp" below.
   describe("resetForNewInstance", () => {
     const secondContext = (ns: Record<string, any>, apiRequest: any, invoiceId = "iv_other") => {
       const emit = vi.fn()
@@ -2338,5 +2366,67 @@ describe("APM API buy and tokenize", () => {
       expect(apiRequest).not.toHaveBeenCalled()
       expect(otherRequest).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe("APMImpl.cleanUp", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    return () => vi.useRealTimers()
+  })
+
+  const options = { flow: "authorization", invoiceId: "iv_test", gatewayConfigurationId: "gway_conf_test" } as any
+
+  const createApm = (ns: Record<string, any>, apiRequest: any, invoiceId = "iv_test") =>
+    new ns.APMImpl({ apiRequest }, { reportError: vi.fn(), reportWarning: vi.fn() }, {}, { ...options, invoiceId })
+
+  const pending = () => vi.fn((_m, _e, _d, onSuccess) => onSuccess({ success: true, state: "PENDING" }))
+
+  it("a scheduled pending poll does not fire after cleanUp", () => {
+    const ns = loadApmImpl()
+    const apiRequest = pending()
+    const apm = createApm(ns, apiRequest)
+    const page = ns.ContextImpl.context.page
+    ns.APIImpl.initialise({ onSuccess: vi.fn() })
+    expect(apiRequest).toHaveBeenCalledTimes(1)
+    apiRequest.mockClear()
+    page.calls.length = 0
+
+    apm.cleanUp()
+    vi.advanceTimersByTime(300000)
+
+    expect(page.calls).toEqual(["cleanUp"])
+    expect(apiRequest).not.toHaveBeenCalled()
+  })
+
+  it("cleanUp of an old instance does not cancel the polling of a newer one", () => {
+    const ns = loadApmImpl()
+    const oldApm = createApm(ns, pending())
+    const newRequest = pending()
+    createApm(ns, newRequest, "iv_new")
+    ns.APIImpl.initialise({ onSuccess: vi.fn() })
+    expect(newRequest).toHaveBeenCalledTimes(1)
+    newRequest.mockClear()
+
+    oldApm.cleanUp()
+    vi.advanceTimersByTime(10000)
+
+    expect(newRequest).toHaveBeenCalled()
+  })
+
+  it("cleanUp of an old instance cleans its own page, not the newer widget's", () => {
+    const ns = loadApmImpl()
+    const oldApm = createApm(ns, pending())
+    const oldPage = ns.ContextImpl.context.page
+    createApm(ns, pending(), "iv_new")
+    const newPage = ns.ContextImpl.context.page
+    expect(newPage).not.toBe(oldPage)
+    oldPage.calls.length = 0
+    newPage.calls.length = 0
+
+    oldApm.cleanUp()
+
+    expect(oldPage.calls).toEqual(["cleanUp"])
+    expect(newPage.calls).not.toContain("cleanUp")
   })
 })

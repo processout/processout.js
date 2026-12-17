@@ -108,7 +108,13 @@ module ProcessOut {
       }
 
       public cleanUp() {
-        ContextImpl.context.page.cleanUp()
+        // The instance's own page: the global context may already belong to a newer widget
+        this.context.page.cleanUp()
+
+        // An older instance must not cancel the polling of a newer widget
+        if (this.context === ContextImpl.context) {
+          APIImpl.cancelPolling()
+        }
       }
 
       public on<K extends keyof APMEvents>(key: K, handler: EventHandler<APMEvents, K>) {

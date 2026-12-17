@@ -83,4 +83,87 @@ describe("ActionHandler cancel", () => {
       expect.objectContaining({ message: "isCanceled = true inside timer function" }),
     )
   })
+
+  function startListeningHandler() {
+    const { namespace, messageListeners } = loadActionHandler()
+    const { ActionHandler, ActionHandlerOptions } = namespace
+    const reportWarning = vi.fn()
+    const handler = new ActionHandler({ ...fakeInstance, telemetryClient: { reportWarning } }, new ActionHandlerOptions("paypal"))
+    const newWindow = { closed: false, close: vi.fn(() => (newWindow.closed = true)) }
+    handler.createNewWindow = () => ({ topLayer: null, newWindow })
+    handler.createNewTabOrWindow = () => ({ topLayer: null, newWindow })
+    const success = vi.fn()
+    const error = vi.fn()
+    handler.handle("https://pay.example", success, error)
+    const send = (action: string, data?: unknown) =>
+      messageListeners.forEach((listener) =>
+        listener({ data: JSON.stringify({ namespace: "processout.checkout", action, data }) }),
+      )
+    return { handler, newWindow, success, error, reportWarning, send }
+  }
+
+  it("a checkout success message still calls success without cancel", () => {
+    const { success, error, send } = startListeningHandler()
+    send("success", { token: "tok_1" })
+    expect(success).toHaveBeenCalledWith({ token: "tok_1" })
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it("a late canceled message after a silent cancel reports nothing", () => {
+    const { handler, success, error, reportWarning, send } = startListeningHandler()
+    handler.cancel({ silent: true })
+    send("canceled")
+    expect(error).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(reportWarning).not.toHaveBeenCalled()
+  })
+
+  it("a message between a silent cancel and the next tick still lets the tick close the tab", () => {
+    const { handler, newWindow, success, error, reportWarning, send } = startListeningHandler()
+    handler.cancel({ silent: true })
+    send("canceled")
+    send("success", { token: "tok_1" })
+    vi.advanceTimersByTime(500)
+    expect(newWindow.close).toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(reportWarning).not.toHaveBeenCalled()
+  })
+
+  it("a plain cancel after a silent cancel does not make it loud", () => {
+    const { handler, newWindow, success, error, reportWarning } = startHandler()
+    handler.cancel({ silent: true })
+    handler.cancel()
+    vi.advanceTimersByTime(500)
+    expect(newWindow.close).toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+    expect(reportWarning).not.toHaveBeenCalled()
+  })
+
+  it("a late success message after a silent cancel does not call success", () => {
+    const { handler, success, error, send } = startListeningHandler()
+    handler.cancel({ silent: true })
+    send("success", { token: "tok_1" })
+    expect(success).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it("a canceled message after a plain cancel still reports customer.canceled and a warning", () => {
+    const { handler, error, reportWarning, send } = startListeningHandler()
+    handler.cancel()
+    send("canceled")
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(error.mock.calls[0][0].code).toBe("customer.canceled")
+    expect(reportWarning).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "inside listenEvents function. It means that customer canceled the payment" }),
+    )
+  })
+
+  it("a success message after a plain cancel still calls success", () => {
+    const { handler, success, send } = startListeningHandler()
+    handler.cancel()
+    send("success", { token: "tok_1" })
+    expect(success).toHaveBeenCalledWith({ token: "tok_1" })
+  })
 })
