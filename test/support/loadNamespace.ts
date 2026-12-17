@@ -369,7 +369,7 @@ export function loadOpenerLossFlow(): DynamicCheckoutNamespace {
 }
 
 /**
- * Load the APM context, storage, API client, success view and page and return their `ProcessOut`
+ * Load the APM context, storage, API client, success view and page (`load()` logic) and return their `ProcessOut`
  * namespace. `sessionStorage` and `window` are shimmed; the view's UI dependencies are stubbed
  * (see below) because only its event payload logic is under test.
  */
@@ -390,8 +390,15 @@ export function loadApmApi(): Record<string, any> {
     `const Main = () => null, Button = () => null, Header = () => null, SubHeader = () => null;`,
     `const StatusTick = () => null, renderElements = () => [], formatCurrency = () => "";`,
     compile("src/apm/views/Success.ts"),
-    // Page.ts only needs to load so cleanUp can be tested; its sibling views are never rendered here
+    // Page.ts reads sibling namespace members as bare identifiers; the other views are inert stand-ins
+    // exposed on the namespace so tests can assert which view was rendered.
+    `const { APMViewSuccess, APIImpl, isPendingState } = ProcessOut;`,
+    `class APMViewRedirect {}`,
+    `class APMViewNextSteps {}`,
+    `class APMViewPending {}`,
+    `class APMViewError {}`,
     compile("src/apm/Page.ts"),
+    `Object.assign(ProcessOut, { APMViewRedirect, APMViewNextSteps, APMViewPending, APMViewError });`,
   ].join("\n")
 
   const store = new Map<string, string>()
