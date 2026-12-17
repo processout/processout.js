@@ -8,6 +8,8 @@ module ProcessOut {
 
   export class APMViewSuccess extends APMViewImpl<SuccessProps> {
     private timeoutSet = false
+    private timeoutId: number | null = null
+    private emitted = false
 
     styles = css`
       .success-message {
@@ -53,14 +55,18 @@ module ProcessOut {
     `
 
     private timeout;
+    // The context this view was created for, so a later widget can't be mistaken for it
+    private context: APMContext
 
     constructor(container: Element, shadow: ShadowRoot | Document, props: SuccessProps) {
       super(container, shadow, props);
 
-      if (ContextImpl.context.success.requiresAction) {
-        this.timeout = ContextImpl.context.success.manualDismissDuration;
+      this.context = ContextImpl.context
+
+      if (this.context.success.requiresAction) {
+        this.timeout = this.context.success.manualDismissDuration;
       } else {
-        this.timeout = ContextImpl.context.success.autoDismissDuration;
+        this.timeout = this.context.success.autoDismissDuration;
       }
     }
 
@@ -78,15 +84,44 @@ module ProcessOut {
       return payload;
     }
 
+    // Emits `success` at most once per view, whichever of the Done click or the timeout comes first
+    private emitSuccess(trigger: 'user' | 'timeout') {
+      if (this.emitted) {
+        return
+      }
+
+      // A new widget replaced the context, so this view is stale
+      if (ContextImpl.context !== this.context) {
+        return
+      }
+
+      this.emitted = true
+      this.context.events.emit('success', this.payload(trigger));
+    }
+
+    private clearTimer() {
+      if (this.timeoutId !== null) {
+        window.clearTimeout(this.timeoutId)
+        this.timeoutId = null
+      }
+    }
+
     handleDoneClick() {
-      ContextImpl.context.events.emit('success', this.payload('user'));
+      this.clearTimer()
+      this.emitSuccess('user')
+    }
+
+    protected componentWillUnmount() {
+      super.componentWillUnmount()
+      this.clearTimer()
     }
 
     render() {
       if (!this.timeoutSet && this.timeout > 0) {
         this.timeoutSet = true
-        setTimeout(() => {
-          ContextImpl.context.events.emit('success', this.payload('timeout'));
+        this.timeoutId = window.setTimeout(() => {
+          this.timeoutId = null
+          this.emitSuccess('timeout')
         }, this.timeout)
       }
 
@@ -98,7 +133,7 @@ module ProcessOut {
         className: "success-page", 
         hideAmount: true,
         buttons: (() => {
-          if (ContextImpl.context.success.requiresAction) {
+          if (this.context.success.requiresAction) {
             return Button({ onclick: this.handleDoneClick.bind(this) }, 'Done');
           } else {
             return null;

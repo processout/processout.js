@@ -662,6 +662,15 @@ module ProcessOut {
       return this.addPaymentFields(result, response)
     }
 
+    /**
+     * Drops state tied to the previous widget. The context is global, so a poll
+     * or retry timer left over from an old widget would otherwise fire against
+     * the new widget's context and callbacks.
+     */
+    public static resetForNewInstance(): void {
+      APIImpl.cancelPolling();
+    }
+
     public static cancelPolling(): void {
       POLLING_CANCELLED = true;
       POLLING_GENERATION++;
