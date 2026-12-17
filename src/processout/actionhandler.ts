@@ -190,6 +190,13 @@ module ProcessOut {
         protected canceled = false;
 
         /**
+         * Defines whether the cancel was requested silently, i.e. the tab is
+         * closed without reporting an error or telemetry
+         * @type {boolean}
+         */
+        protected silentCancel = false;
+
+        /**
          * IFrame wrapper to be used instead of a new tab to handle the
          * given customer action
          * @type {HTMLElement}
@@ -351,6 +358,10 @@ module ProcessOut {
                   clearInterval(timer)
                   timer = null
                   newWindow.close()
+                  if (t.silentCancel) {
+                    refocus()
+                    return
+                  }
                   error(new Exception("customer.canceled"))
 
                   telemetryClient.reportWarning({
@@ -517,6 +528,7 @@ module ProcessOut {
 
             ActionHandler.listenerCount++;
             var cur = ActionHandler.listenerCount;
+            var t = this;
             const telemetryClient = this.instance.telemetryClient
             const resourceID = this.resourceID;
 
@@ -530,6 +542,12 @@ module ProcessOut {
                 if (ActionHandler.listenerCount != cur) {
                     // Reset the timer if it hasn't been done already
                     if (timer) { clearInterval(timer); timer = null; }
+                    return;
+                }
+
+                // Silently cancelled: a late message must not report an error or a success.
+                // The timer stays: its next tick closes the window and refocuses.
+                if (t.silentCancel) {
                     return;
                 }
 
@@ -608,10 +626,14 @@ module ProcessOut {
 
         /**
          * Cancel any ongoing action
+         * @param {{silent?: boolean}} options silent closes the window without
+         * reporting an error or telemetry, and ignores any later checkout message
          * @return {void}
          */
-        public cancel(): void {
+        public cancel(options?: { silent?: boolean }): void {
             this.canceled = true;
+            // Sticky: a later plain cancel (e.g. the overlay click) must not turn a silent cancel loud
+            this.silentCancel = this.silentCancel || !!(options && options.silent);
         }
 
         /**
