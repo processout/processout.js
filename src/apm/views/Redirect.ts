@@ -186,13 +186,14 @@ module ProcessOut {
     }
 
     /**
-     * The redirect poll and the tab-close check need an action id. Without one the backend is the legacy module/apm,
-     * where even one poll can call the gateway early (e.g. create_token on legacy tokenization) and a 5xx or 429
-     * answer would close the PSP tab: the widget then only waits for the tab, as before polling existed.
+     * The redirect poll and the tab-close check need an action id or a key on the opened link. Without either the
+     * backend is the legacy module/apm, where even one poll can call the gateway early (e.g. create_token on legacy
+     * tokenization) and a 5xx or 429 answer would close the PSP tab: the widget then only waits for the tab, as before
+     * polling existed.
      */
     private canPollStep(): boolean {
       const actionId = this.props.config.action_id
-      return typeof actionId === 'string' && actionId !== ''
+      return (typeof actionId === 'string' && actionId !== '') || getRedirectKey(this.props.config.redirect) !== undefined
     }
 
     handleRedirectClick() {

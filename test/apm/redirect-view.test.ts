@@ -4,7 +4,7 @@ import { loadApmRedirectView } from "../support/loadNamespace"
 const URL = "https://pay.example/redirect"
 
 function setup(
-  opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean; flow?: string } = {},
+  opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean; flow?: string; redirectKey?: string } = {},
 ) {
   const ns = loadApmRedirectView()
   const handler = opts.handler === undefined ? { cancel: vi.fn() } : opts.handler
@@ -45,7 +45,7 @@ function setup(
   const view = new ns.APMViewRedirect(null, null, {
     config: {
       ...(opts.actionId === null ? {} : { action_id: opts.actionId === undefined ? "act_1" : opts.actionId }),
-      redirect: { url: URL },
+      redirect: { url: URL, ...(opts.redirectKey ? { key: opts.redirectKey } : {}) },
     },
     ...(opts.reloadedByRedirectPoll ? { reloadedByRedirectPoll: true } : {}),
   })
@@ -342,6 +342,20 @@ describe("APMViewRedirect without an action id (legacy backend)", () => {
       ])
     })
   }
+
+  it("a link key without an action_id still polls while the tab is open", () => {
+    const { view, ns } = setup({ actionId: null, redirectKey: "web" })
+    view.handleRedirectClick()
+    expect(ns.APIImpl.pollRedirect).toHaveBeenCalledTimes(1)
+  })
+
+  it("a link key without an action_id still checks once when the tab is closed", () => {
+    const { view, ns, calls, events } = setup({ actionId: null, redirectKey: "web" })
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(ns.APIImpl.checkRedirectOnce).toHaveBeenCalledTimes(1)
+    expect(emitted(events, "failure")).toHaveLength(0)
+  })
 })
 
 describe("APMViewRedirect reload after the redirect poll", () => {

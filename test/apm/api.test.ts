@@ -2129,7 +2129,7 @@ describe("APM API buy and tokenize", () => {
         }
       })
 
-      for (const status of [0, 409, 502]) {
+      for (const status of [0, 409, 429, 500, 502]) {
         it(`a network failure (status ${status}) on the first poll sends the report again, then stops`, () => {
           const { ns, apiRequest } = start(keyed)
           failWith(apiRequest, { status })
@@ -2145,14 +2145,20 @@ describe("APM API buy and tokenize", () => {
         })
       }
 
-      it("a plain 500 error on the first poll counts as an answer: it leaves and the report is not sent again", () => {
+      it("an uninterpretable answer on the first poll sends the report again, then stops", () => {
         const { ns, apiRequest, onLeft } = start(keyed)
-        failWith(apiRequest, { status: 500 })
+        reply(apiRequest, {} as Response, { status: 200 })
         advancePolls(ns, 1)
         expect(apiRequest.mock.calls[0][2].redirect).toEqual(report)
-        expect(onLeft).toHaveBeenCalledTimes(1)
-        vi.advanceTimersByTime(300000)
-        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(onLeft).not.toHaveBeenCalled()
+        reply(apiRequest, redirectAnswer({ action_id: "act_1" }))
+        advancePolls(ns, 1, 1)
+        expect(apiRequest.mock.calls[1][2].redirect).toEqual(report)
+        advancePolls(ns, 2, 2)
+        expect(apiRequest).toHaveBeenCalledTimes(4)
+        expect(apiRequest.mock.calls[2][2]).not.toHaveProperty("redirect")
+        expect(apiRequest.mock.calls[3][2]).not.toHaveProperty("redirect")
+        expect(onLeft).not.toHaveBeenCalled()
       })
 
       it("an answer on the same step keeps polling", () => {
@@ -2172,9 +2178,16 @@ describe("APM API buy and tokenize", () => {
         expect(onLeft).toHaveBeenCalledTimes(1)
       })
 
-      it("a validation error answer to the report counts as an answer", () => {
+      it("an api error answer to the report counts as an answer", () => {
         const { ns, apiRequest, onLeft } = start(keyed)
         reply(apiRequest, { success: false, error_type: "x", message: "bad" }, { status: 400 })
+        advancePolls(ns, 1)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("a validation error answer to the report counts as an answer", () => {
+        const { ns, apiRequest, onLeft } = start(keyed)
+        reply(apiRequest, { success: false, error_type: "request.validation.error", message: "bad", invalid_fields: [] }, { status: 400 })
         advancePolls(ns, 1)
         expect(onLeft).toHaveBeenCalledTimes(1)
       })
@@ -2600,6 +2613,36 @@ describe("APM API buy and tokenize", () => {
       expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
       expect(render.mock.calls[1][0]).toBe(ns.APMViewRedirect)
       expect(render.mock.calls[1][1].reloadedByRedirectPoll).toBeUndefined()
+    })
+
+    it("passes reloadedByRedirectPoll to the redirect answered to a failure report", () => {
+      const { ns, apiRequest } = setup()
+      const unusable = {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "h", url: "javascript:x", type: "deep_link", key: "app" },
+      }
+      const next = {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "h", url: "https://psp.test/next", type: "web", key: "next" },
+      }
+      const list = [unusable, next]
+      let i = 0
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(list[Math.min(i++, list.length - 1)]))
+      const render = vi.fn()
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      ns.ContextImpl.context.page = { render }
+      apiRequest.mockClear()
+      i = 0
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      page.load(ns.APIImpl.getCurrentStep)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(apiRequest.mock.calls[1][2].redirect).toEqual({ success: false, failure_reason: "error", failed_link_keys: ["app"] })
+      expect(render).toHaveBeenCalledTimes(1)
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewRedirect)
+      expect(render.mock.calls[0][1].reloadedByRedirectPoll).toBe(true)
     })
 
     it("a load queued while the page is not ready takes the mark when it runs", () => {
