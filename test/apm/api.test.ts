@@ -97,6 +97,68 @@ describe("APM API buy and tokenize", () => {
     })
   })
 
+  describe("first request transport", () => {
+    it("POSTs to invoices/<id>/apm-payment through poClient.apiRequest in the authorization flow", () => {
+      const { ns, apiRequest } = setup()
+      ns.APIImpl.initialise({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(apiRequest.mock.calls[0][0]).toBe("POST")
+      expect(apiRequest.mock.calls[0][1]).toBe("invoices/iv_test/apm-payment")
+    })
+
+    it("POSTs to customers/<id>/apm-tokens/<token>/tokenize through poClient.apiRequest in the tokenization flow", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      ns.APIImpl.initialise({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(apiRequest.mock.calls[0][0]).toBe("POST")
+      expect(apiRequest.mock.calls[0][1]).toBe("customers/cust_test/apm-tokens/tok_test/tokenize")
+    })
+  })
+
+  describe("redirect result", () => {
+    it("getCurrentStepAfterRedirect posts _redirect_result to the tokenize endpoint with the step body", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(apiRequest.mock.calls[0][0]).toBe("POST")
+      expect(apiRequest.mock.calls[0][1]).toBe("customers/cust_test/apm-tokens/tok_test/tokenize")
+      expect(apiRequest.mock.calls[0][2].gateway_configuration_id).toBe("gway_conf_test")
+      expect(apiRequest.mock.calls[0][2]._redirect_result).toBe("gway_req_x")
+    })
+
+    it("the poll after a PENDING answer does not repeat _redirect_result", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      // First poll fires after the 3s minimum backoff
+      vi.advanceTimersByTime(3000)
+
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(apiRequest.mock.calls[0][2]._redirect_result).toBe("gway_req_x")
+      expect(apiRequest.mock.calls[1][2]).not.toHaveProperty("_redirect_result")
+      expect(apiRequest.mock.calls[1][2].gateway_configuration_id).toBe("gway_conf_test")
+    })
+
+    it("the retry after a network error keeps _redirect_result", () => {
+      const { ns, apiRequest } = setup(tokenizationFlow)
+      apiRequest
+        .mockImplementationOnce((_method, _endpoint, _data, _onSuccess, onError) =>
+          onError({ status: 0 }, undefined, "processout-js.network-issue"),
+        )
+        .mockImplementationOnce((_method, _endpoint, _data, onSuccess) =>
+          onSuccess({ success: true, state: "PENDING" }),
+        )
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
+      // Retry fires after 1s; PENDING then keeps polling (first poll after 3s), so stop before it
+      vi.advanceTimersByTime(1000)
+
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      for (const call of apiRequest.mock.calls) {
+        expect(call[2]._redirect_result).toBe("gway_req_x")
+      }
+    })
+  })
+
   describe("client secret", () => {
     it("is passed to every apiRequest call when set", () => {
       const { ns, apiRequest } = setup({ clientSecret: "secret_x" })
@@ -136,9 +198,48 @@ describe("APM API buy and tokenize", () => {
       deep_link: { android: { package_names: ["com.psp-app"] } },
     }
 
+    describe("getRedirectKey", () => {
+      const ns0 = () => setup().ns
+
+      it("returns a non-empty string key", () => {
+        expect(ns0().getRedirectKey({ hint: "h", url: "u", key: "k1" })).toBe("k1")
+      })
+
+      it("returns undefined for an empty string, a missing key, null, a non-string and no redirect", () => {
+        const get = ns0().getRedirectKey
+        expect(get({ hint: "h", url: "u", key: "" })).toBeUndefined()
+        expect(get({ hint: "h", url: "u" })).toBeUndefined()
+        expect(get({ hint: "h", url: "u", key: null })).toBeUndefined()
+        expect(get({ hint: "h", url: "u", key: 5 })).toBeUndefined()
+        expect(get(undefined)).toBeUndefined()
+        expect(get(null)).toBeUndefined()
+      })
+    })
+
     describe("selectRedirect", () => {
       const ns0 = () => setup().ns
       const deep2 = { hint: "h", url: "psp-app2://pay", type: "deep_link" }
+
+      it("returns entries with and without a key as they are", () => {
+        const keyed = { hint: "h", url: "https://psp.test/k", type: "web", key: "k1" }
+        expect(ns0().selectRedirect({ redirect: keyed })).toBe(keyed)
+        expect(ns0().selectRedirect({ redirect: web })).toBe(web)
+      })
+
+      it("returns the first of two deep links that differ only by key, keeping its key", () => {
+        const first = { hint: "h", url: "psp-app://pay", type: "deep_link", key: "a" }
+        const second = { hint: "h", url: "psp-app://pay", type: "deep_link", key: "b" }
+        const picked = ns0().selectRedirect({ redirect: first, alternative_redirects: [second] })
+        expect(picked).toBe(first)
+        expect(picked.key).toBe("a")
+      })
+
+      it("does not let the key influence the choice", () => {
+        const keyedDeep = { ...deep, key: "d" }
+        expect(ns0().selectRedirect({ redirect: keyedDeep, alternative_redirects: [web] })).toBe(web)
+        const keyedWeb = { ...web2, key: "w" }
+        expect(ns0().selectRedirect({ redirect: web, alternative_redirects: [keyedWeb] })).toBe(web)
+      })
 
       it("prefers a web redirect over web alternatives", () => {
         expect(ns0().selectRedirect({ redirect: web, alternative_redirects: [web2] })).toBe(web)
@@ -404,6 +505,220 @@ describe("APM API buy and tokenize", () => {
         vi.advanceTimersByTime(60000)
         expect(apiRequest.mock.calls.length).toBe(calls)
       })
+
+      describe("failure report", () => {
+        const app = { hint: "h", url: "javascript:x", type: "deep_link", key: "app" }
+        const unknownWeb = { hint: "h", url: "https://x", type: "unknown", key: "web" }
+        const unkeyed = { hint: "h", url: "data:x", type: "deep_link" }
+        const unusable = () => nextStep({ redirect: app, alternative_redirects: [unknownWeb, unkeyed] })
+        const goodWeb = { hint: "h", url: "https://psp.test/next", type: "web", key: "next" }
+
+        // Answers the requests in order; the last answer repeats
+        const answers = (apiRequest: ReturnType<typeof setup>["apiRequest"], list: Response[]) => {
+          let i = 0
+          apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(list[Math.min(i++, list.length - 1)]))
+        }
+
+        it("reports the keyed candidates as failed, in order, skipping unkeyed ones", () => {
+          const { ns, apiRequest } = setup({}, unusable())
+          answers(apiRequest, [unusable(), { success: true, state: "PENDING" }])
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(2)
+          expect(apiRequest.mock.calls[1][2]).toEqual({
+            gateway_configuration_id: "gway_conf_test",
+            source: undefined,
+            redirect: { success: false, failure_reason: "error", failed_link_keys: ["app", "web"] },
+          })
+          expect(onFailure).not.toHaveBeenCalled()
+        })
+
+        it("renders a usable redirect answered to the report", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusable(), nextStep({ redirect: goodWeb })])
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onFailure })
+          expect(onFailure).not.toHaveBeenCalled()
+          expect(onSuccess).toHaveBeenCalledTimes(1)
+          expect(onSuccess.mock.calls[0][0].state).toBe("REDIRECT")
+          expect(onSuccess.mock.calls[0][0].redirect.url).toBe(goodWeb.url)
+        })
+
+        it("handles a form answered to the report like any answer", () => {
+          const { ns, apiRequest } = setup()
+          const form = { success: true, state: "PENDING", elements: [{ form: { parameter_definitions: [] } }] }
+          answers(apiRequest, [unusable(), form])
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onFailure })
+          expect(onFailure).not.toHaveBeenCalled()
+          expect(onSuccess).toHaveBeenCalledTimes(1)
+          expect(onSuccess.mock.calls[0][0].state).toBe("PENDING")
+        })
+
+        it("handles a validation error answered to the report like any answer", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusable(), { success: false, error_type: "request.validation.error", invalid_fields: [] }])
+          const onSuccess = vi.fn()
+          const onError = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onError, onFailure })
+          expect(onSuccess).not.toHaveBeenCalled()
+          expect(onFailure).not.toHaveBeenCalled()
+          expect(onError).toHaveBeenCalledTimes(1)
+          expect(onError.mock.calls[0][0].state).toBe("VALIDATION_ERROR")
+        })
+
+        it("handles an api error answered to the report like any answer", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusable(), { success: false, error_type: "gateway.declined", message: "declined" }])
+          const onSuccess = vi.fn()
+          const onError = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onError, onFailure })
+          expect(onSuccess).not.toHaveBeenCalled()
+          expect(onError).not.toHaveBeenCalled()
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("gateway.declined")
+        })
+
+        it("fails locally when the answer to the report has no usable link either, without a third request", () => {
+          const { ns, apiRequest } = setup({}, unusable())
+          answers(apiRequest, [unusable()])
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess, onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(2)
+          expect(onSuccess).not.toHaveBeenCalled()
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+        })
+
+        // An answer with no usable link whose candidates carry exactly these keys, in order
+        const unusableWith = (...keys: string[]) => nextStep({
+          redirect: { hint: "h", url: "javascript:x", type: "deep_link", key: keys[0] },
+          alternative_redirects: keys.slice(1).map(key => ({ hint: "h", url: "https://x", type: "unknown", key })),
+        })
+        const reportBody = (...keys: string[]) => ({
+          gateway_configuration_id: "gway_conf_test",
+          source: undefined,
+          redirect: { success: false, failure_reason: "error", failed_link_keys: keys },
+        })
+        const pending = { success: true, state: "PENDING" }
+
+        it("reports again when a later poll answer has no usable link and new keys", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusableWith("a"), pending, unusableWith("b", "c"), pending])
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(2)
+          vi.advanceTimersByTime(3000)
+          expect(apiRequest).toHaveBeenCalledTimes(4)
+          expect(apiRequest.mock.calls[1][2]).toEqual(reportBody("a"))
+          expect(apiRequest.mock.calls[3][2]).toEqual(reportBody("b", "c"))
+          expect(onFailure).not.toHaveBeenCalled()
+        })
+
+        it("fails locally without a request when a later answer only has already reported keys", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusableWith("a", "b"), pending, unusableWith("b", "a")])
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          vi.advanceTimersByTime(3000)
+          expect(apiRequest).toHaveBeenCalledTimes(3)
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+          vi.advanceTimersByTime(60000)
+          expect(apiRequest).toHaveBeenCalledTimes(3)
+        })
+
+        it("sends at most 3 reports when every answer brings new unusable keys", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusableWith("a"), unusableWith("b"), unusableWith("c"), unusableWith("d"), unusableWith("e")])
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(4)
+          expect(apiRequest.mock.calls[1][2]).toEqual(reportBody("a"))
+          expect(apiRequest.mock.calls[2][2]).toEqual(reportBody("b"))
+          expect(apiRequest.mock.calls[3][2]).toEqual(reportBody("c"))
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+          vi.advanceTimersByTime(60000)
+          expect(apiRequest).toHaveBeenCalledTimes(4)
+        })
+
+        it("retries a network failure on the report with the same body, then fails with the network error", () => {
+          const { ns, apiRequest } = setup()
+          let call = 0
+          apiRequest.mockImplementation((_m, _e, _d, onSuccess, onError) => {
+            if (call++ === 0) {
+              onSuccess(unusable())
+            } else {
+              onError({ status: 0 }, undefined, "processout-js.network-issue")
+            }
+          })
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          vi.advanceTimersByTime(100000)
+          // 1 first request, 1 report, 5 retries of the report
+          expect(apiRequest).toHaveBeenCalledTimes(7)
+          for (const c of apiRequest.mock.calls.slice(1)) {
+            expect(c[2]).toEqual(reportBody("app", "web"))
+          }
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.network-issue")
+        })
+
+        it("gives the report the full retry budget even when the first request consumed retries", () => {
+          const { ns, apiRequest } = setup()
+          let call = 0
+          apiRequest.mockImplementation((_m, _e, _d, onSuccess, onError) => {
+            const n = call++
+            if (n < 2) {
+              onError({ status: 0 }, undefined, "processout-js.network-issue")
+            } else if (n === 2) {
+              onSuccess(unusable())
+            } else {
+              onError({ status: 0 }, undefined, "processout-js.network-issue")
+            }
+          })
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          vi.advanceTimersByTime(100000)
+          // 3 first request attempts, 1 report, 5 retries of the report
+          expect(apiRequest).toHaveBeenCalledTimes(9)
+          for (const c of apiRequest.mock.calls.slice(3)) {
+            expect(c[2]).toEqual(reportBody("app", "web"))
+          }
+          expect(onFailure).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.network-issue")
+        })
+
+        it("reports an answer to a non-first request to the same endpoint with the original callbacks", () => {
+          const { ns, apiRequest } = setup()
+          answers(apiRequest, [unusable(), nextStep({ redirect: goodWeb })])
+          const onSuccess = vi.fn()
+          const onFailure = vi.fn()
+          ns.APIImpl.sendFormData({ field: "value" })({ onSuccess, onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(2)
+          expect(apiRequest.mock.calls[1][0]).toBe(apiRequest.mock.calls[0][0])
+          expect(apiRequest.mock.calls[1][1]).toBe(apiRequest.mock.calls[0][1])
+          expect(apiRequest.mock.calls[1][2]).toEqual(reportBody("app", "web"))
+          expect(onFailure).not.toHaveBeenCalled()
+          expect(onSuccess).toHaveBeenCalledTimes(1)
+          expect(onSuccess.mock.calls[0][0].redirect.url).toBe(goodWeb.url)
+        })
+
+        it("sends no report and fails locally without a keyed candidate", () => {
+          const { ns, apiRequest } = setup({}, nextStep({ redirect: unkeyed, alternative_redirects: [{ ...unkeyed, key: "" }, null] }))
+          const onFailure = vi.fn()
+          ns.APIImpl.initialise({ onSuccess: vi.fn(), onFailure })
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+          expect(onFailure.mock.calls[0][0].error.code).toBe("processout-js.apm.redirect-not-supported")
+        })
+      })
     })
   })
 
@@ -554,10 +869,14 @@ describe("APM API buy and tokenize", () => {
 
   describe("page load", () => {
     function createPage(requests: Array<Record<string, any>>) {
-      const render = vi.fn()
+      let page: any
+      // Like the real render, track the mounted view: load() skips re-rendering the pending view while it is mounted.
+      const render = vi.fn((View: any) => {
+        page.currentView = new View()
+      })
       const { ns } = setup({ page: { render } })
       // Skip the constructor (it builds DOM); only load() is under test.
-      const page = Object.create(ns.APMPageImpl.prototype)
+      page = Object.create(ns.APMPageImpl.prototype)
       page.isReady = true
       const request = (options: any) => options.onSuccess(requests.shift())
       return { ns, page, render, request }
@@ -1315,7 +1634,7 @@ describe("APM API buy and tokenize", () => {
 
     // Starts a redirect poll chain; every poll is answered with `answer` until the test changes it
     function start(
-      baseline: { actionId?: string, redirectUrl: string } = { actionId: "act_1", redirectUrl: url },
+      baseline: { actionId?: string, redirectUrl: string, redirectKey?: string, redirectType?: string | null } = { actionId: "act_1", redirectUrl: url },
       answer: Response = redirectAnswer({ action_id: "act_1" }),
       overrides: Record<string, any> = {},
     ) {
@@ -1432,6 +1751,60 @@ describe("APM API buy and tokenize", () => {
         expect(other.onLeft).toHaveBeenCalledTimes(1)
       })
 
+      describe("with keys", () => {
+        const keyed = { redirectUrl: url, redirectKey: "k1", redirectType: "web" as string | null }
+        const link = (extra: Record<string, any>) => redirectAnswer({ redirect: { hint: "", url, ...extra } })
+
+        it("keeps polling on a rebuilt url with the same key and type", () => {
+          const { apiRequest, onLeft } = start(keyed, link({ url: "https://other.test/rebuilt", key: "k1", type: "web" }))
+          vi.advanceTimersByTime(3000 * 3)
+          expect(apiRequest).toHaveBeenCalledTimes(3)
+          expect(onLeft).not.toHaveBeenCalled()
+        })
+
+        it("counts a missing or null type as web", () => {
+          const { onLeft } = start(keyed, link({ key: "k1" }))
+          vi.advanceTimersByTime(3000)
+          expect(onLeft).not.toHaveBeenCalled()
+          const nullType = start({ ...keyed, redirectType: null }, link({ key: "k1", type: "web" }))
+          vi.advanceTimersByTime(3000)
+          expect(nullType.onLeft).not.toHaveBeenCalled()
+        })
+
+        it("is left on a different key with the same url", () => {
+          const { onLeft } = start(keyed, link({ key: "k2", type: "web" }))
+          vi.advanceTimersByTime(3000)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+        })
+
+        it("is left on the same key with a different type", () => {
+          const { onLeft } = start(keyed, link({ key: "k1", type: "deep_link" }))
+          vi.advanceTimersByTime(3000)
+          expect(onLeft).toHaveBeenCalledTimes(1)
+        })
+
+        it("compares the url when the answer has no key", () => {
+          const same = start(keyed, link({}))
+          vi.advanceTimersByTime(3000)
+          expect(same.onLeft).not.toHaveBeenCalled()
+          const other = start(keyed, link({ url: "https://other.test/x" }))
+          vi.advanceTimersByTime(3000)
+          expect(other.onLeft).toHaveBeenCalledTimes(1)
+        })
+
+        it("with an action_id, ignores the key and compares the action_id", () => {
+          const same = start(
+            { ...keyed, actionId: "act_1" },
+            redirectAnswer({ action_id: "act_1", redirect: { hint: "", url: "https://other.test/rebuilt", key: "k1" } }),
+          )
+          vi.advanceTimersByTime(3000)
+          expect(same.onLeft).not.toHaveBeenCalled()
+          const other = start({ ...keyed, actionId: "act_1" }, redirectAnswer({ action_id: "act_2", redirect: { hint: "", url, key: "k1" } }))
+          vi.advanceTimersByTime(3000)
+          expect(other.onLeft).toHaveBeenCalledTimes(1)
+        })
+      })
+
       it("is left on a REDIRECT to a different url", () => {
         const { apiRequest, onLeft } = start(noId, redirectAnswer({ redirect: { hint: "", url: "https://other.test" } }))
         vi.advanceTimersByTime(3000)
@@ -1500,6 +1873,20 @@ describe("APM API buy and tokenize", () => {
       })
       vi.advanceTimersByTime(3000)
       expect(onLeft).toHaveBeenCalledTimes(1)
+    })
+
+    it("a keyed answer with no usable link leaves without sending a failure report", () => {
+      const { apiRequest, onLeft } = start()
+      reply(apiRequest, {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "", url: "app://x", type: "other", key: "app" },
+        action_id: "act_1",
+      })
+      vi.advanceTimersByTime(3000)
+      expect(onLeft).toHaveBeenCalledTimes(1)
+      expect(apiRequest).toHaveBeenCalledTimes(1)
+      expect(apiRequest.mock.calls[0][2].redirect).toBeUndefined()
     })
 
     describe("errors", () => {
@@ -1719,9 +2106,204 @@ describe("APM API buy and tokenize", () => {
       expect(onLeft2).not.toHaveBeenCalled()
     })
 
+    describe("redirect report", () => {
+      const keyed = { actionId: "act_1", redirectUrl: url, redirectKey: "app" }
+      const report = { success: true, key: "app" }
+
+      describe("handed to the reload", () => {
+        const loadAfter = (
+          ns: Record<string, any>,
+          apiRequest: ReturnType<typeof setup>["apiRequest"],
+          result?: string,
+          key: string | null = "app",
+        ) => {
+          apiRequest.mockClear()
+          ns.APIImpl.getCurrentStepAfterRedirect(result, key === null ? undefined : key)({})
+          return apiRequest.mock.calls[0][2]
+        }
+
+        it("the loader carries the report when called before any answer", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined, redirect: report })
+        })
+
+        it("the loader carries no report after a poll was answered", () => {
+          const { ns, apiRequest } = start(keyed)
+          advancePolls(ns, 1)
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("the loader still carries the report after a poll network failure", () => {
+          const { ns, apiRequest } = start(keyed)
+          failWith(apiRequest, { status: 0 })
+          advancePolls(ns, 1)
+          expect(loadAfter(ns, apiRequest).redirect).toEqual(report)
+        })
+
+        it("the loader sends the redirect result and the report in one body", () => {
+          const { ns, apiRequest } = start(keyed)
+          const body = loadAfter(ns, apiRequest, "gway_req_x")
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+          expect(body._redirect_result).toBe("gway_req_x")
+          expect(body.redirect).toEqual(report)
+        })
+
+        it("the loader without a redirect result has no _redirect_result", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("_redirect_result")
+        })
+
+        it("the report is consumed by the first reload", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).toHaveProperty("redirect")
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("stopping the chain keeps the report for the reload", () => {
+          const { ns, apiRequest, stop } = start(keyed)
+          stop()
+          expect(loadAfter(ns, apiRequest).redirect).toEqual(report)
+        })
+
+        it("a chain without a key leaves the body like getCurrentStep", () => {
+          const { ns, apiRequest } = start({ actionId: "act_1", redirectUrl: url })
+          expect(loadAfter(ns, apiRequest)).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined })
+        })
+
+        it("a chain without a key drops the report of the previous chain", () => {
+          const { ns, apiRequest } = start(keyed)
+          ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, vi.fn())
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("cancelPolling clears the report", () => {
+          const { ns, apiRequest } = start(keyed)
+          ns.APIImpl.cancelPolling()
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader for another key sends no report and drops the pending one", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest, undefined, "other")).not.toHaveProperty("redirect")
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader without a key sends no report", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest, undefined, null)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader for the matching key sends the report", () => {
+          const { ns, apiRequest } = start({ ...keyed, redirectKey: "second" })
+          expect(loadAfter(ns, apiRequest, undefined, "second").redirect).toEqual({ success: true, key: "second" })
+        })
+      })
+
+      it("the first poll carries the report, later ones do not", () => {
+        const { ns, apiRequest, onLeft } = start(keyed)
+        advancePolls(ns, 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(apiRequest.mock.calls[0][2]).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined, redirect: report })
+        expect(apiRequest.mock.calls[1][2]).not.toHaveProperty("redirect")
+        expect(apiRequest.mock.calls[2][2]).not.toHaveProperty("redirect")
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("no redirect field on any poll without a key", () => {
+        const { ns, apiRequest } = start({ actionId: "act_1", redirectUrl: url })
+        advancePolls(ns, 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        for (const call of apiRequest.mock.calls) {
+          expect(call[2]).not.toHaveProperty("redirect")
+        }
+      })
+
+      for (const status of [0, 409, 429, 500, 502]) {
+        it(`a network failure (status ${status}) on the first poll sends the report again, then stops`, () => {
+          const { ns, apiRequest } = start(keyed)
+          failWith(apiRequest, { status })
+          advancePolls(ns, 1)
+          expect(apiRequest.mock.calls[0][2].redirect).toEqual(report)
+          reply(apiRequest, redirectAnswer({ action_id: "act_1" }))
+          advancePolls(ns, 1, 1)
+          expect(apiRequest.mock.calls[1][2].redirect).toEqual(report)
+          advancePolls(ns, 2, 2)
+          expect(apiRequest).toHaveBeenCalledTimes(4)
+          expect(apiRequest.mock.calls[2][2]).not.toHaveProperty("redirect")
+          expect(apiRequest.mock.calls[3][2]).not.toHaveProperty("redirect")
+        })
+      }
+
+      it("an uninterpretable answer on the first poll sends the report again, then stops", () => {
+        const { ns, apiRequest, onLeft } = start(keyed)
+        reply(apiRequest, {} as Response, { status: 200 })
+        advancePolls(ns, 1)
+        expect(apiRequest.mock.calls[0][2].redirect).toEqual(report)
+        expect(onLeft).not.toHaveBeenCalled()
+        reply(apiRequest, redirectAnswer({ action_id: "act_1" }))
+        advancePolls(ns, 1, 1)
+        expect(apiRequest.mock.calls[1][2].redirect).toEqual(report)
+        advancePolls(ns, 2, 2)
+        expect(apiRequest).toHaveBeenCalledTimes(4)
+        expect(apiRequest.mock.calls[2][2]).not.toHaveProperty("redirect")
+        expect(apiRequest.mock.calls[3][2]).not.toHaveProperty("redirect")
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("an answer on the same step keeps polling", () => {
+        const { apiRequest, onLeft } = start(keyed)
+        vi.advanceTimersByTime(3000 * 3)
+        expect(apiRequest).toHaveBeenCalledTimes(3)
+        expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      it("a different action_id in the answer to the report calls onLeftRedirect once", () => {
+        const { apiRequest, onLeft } = start(keyed)
+        reply(apiRequest, redirectAnswer({ action_id: "act_2" }))
+        vi.advanceTimersByTime(3000)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(300000)
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("an api error answer to the report counts as an answer", () => {
+        const { ns, apiRequest, onLeft } = start(keyed)
+        reply(apiRequest, { success: false, error_type: "x", message: "bad" }, { status: 400 })
+        advancePolls(ns, 1)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("a validation error answer to the report counts as an answer", () => {
+        const { ns, apiRequest, onLeft } = start(keyed)
+        reply(apiRequest, { success: false, error_type: "request.validation.error", message: "bad", invalid_fields: [] }, { status: 400 })
+        advancePolls(ns, 1)
+        expect(onLeft).toHaveBeenCalledTimes(1)
+      })
+
+      it("checkRedirectOnce never sends the report", () => {
+        const { ns, apiRequest } = setup({}, redirectAnswer({ action_id: "act_1" }))
+        apiRequest.mockClear()
+        ns.APIImpl.checkRedirectOnce(keyed, { onLeft: vi.fn(), onUnchanged: vi.fn() })
+        expect(apiRequest).toHaveBeenCalledTimes(1)
+        expect(apiRequest.mock.calls[0][2]).not.toHaveProperty("redirect")
+      })
+
+      it("report builders", () => {
+        const { ns } = setup()
+        expect(ns.buildRedirectSuccessReport("app")).toEqual(report)
+        const keys = ["a", "b"]
+        const failure = ns.buildRedirectFailureReport(keys)
+        expect(failure).toEqual({ success: false, failure_reason: "error", failed_link_keys: ["a", "b"] })
+        expect(failure.failed_link_keys).not.toBe(keys)
+        keys.push("c")
+        expect(failure.failed_link_keys).toEqual(["a", "b"])
+      })
+    })
+
     describe("checkRedirectOnce", () => {
       function check(
-        baseline: { actionId?: string, redirectUrl: string } = { actionId: "act_1", redirectUrl: url },
+        baseline: { actionId?: string, redirectUrl: string, redirectKey?: string, redirectType?: string | null } = { actionId: "act_1", redirectUrl: url },
         answer: Response = redirectAnswer({ action_id: "act_1" }),
       ) {
         const { ns, emit, apiRequest } = setup({}, answer)
@@ -1757,6 +2339,33 @@ describe("APM API buy and tokenize", () => {
         const { onLeft, onUnchanged } = check({ redirectUrl: url }, redirectAnswer())
         expect(onUnchanged).toHaveBeenCalledTimes(1)
         expect(onLeft).not.toHaveBeenCalled()
+      })
+
+      describe("with keys", () => {
+        const keyed = { redirectUrl: url, redirectKey: "k1", redirectType: "web" as string | null }
+        const link = (extra: Record<string, any>) => redirectAnswer({ redirect: { hint: "", url, ...extra } })
+
+        it("a rebuilt url with the same key and type calls onUnchanged", () => {
+          const { onLeft, onUnchanged } = check(keyed, link({ url: "https://other.test/rebuilt", key: "k1", type: "web" }))
+          expect(onUnchanged).toHaveBeenCalledTimes(1)
+          expect(onLeft).not.toHaveBeenCalled()
+        })
+
+        it("a different key calls onLeft", () => {
+          const { onLeft, onUnchanged } = check(keyed, link({ key: "k2", type: "web" }))
+          expect(onLeft).toHaveBeenCalledTimes(1)
+          expect(onUnchanged).not.toHaveBeenCalled()
+        })
+
+        it("the same key with a different type calls onLeft", () => {
+          const { onLeft } = check(keyed, link({ key: "k1", type: "deep_link" }))
+          expect(onLeft).toHaveBeenCalledTimes(1)
+        })
+
+        it("an answer without key falls back to the url", () => {
+          expect(check(keyed, link({})).onUnchanged).toHaveBeenCalledTimes(1)
+          expect(check(keyed, link({ url: "https://other.test/x" })).onLeft).toHaveBeenCalledTimes(1)
+        })
       })
 
       it("without action_id, SUCCESS calls onLeft and emits no success", () => {
@@ -2093,6 +2702,36 @@ describe("APM API buy and tokenize", () => {
       expect(render.mock.calls[0][0]).toBe(ns.APMViewPending)
       expect(render.mock.calls[1][0]).toBe(ns.APMViewRedirect)
       expect(render.mock.calls[1][1].reloadedByRedirectPoll).toBeUndefined()
+    })
+
+    it("passes reloadedByRedirectPoll to the redirect answered to a failure report", () => {
+      const { ns, apiRequest } = setup()
+      const unusable = {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "h", url: "javascript:x", type: "deep_link", key: "app" },
+      }
+      const next = {
+        success: true,
+        state: "NEXT_STEP_REQUIRED",
+        redirect: { hint: "h", url: "https://psp.test/next", type: "web", key: "next" },
+      }
+      const list = [unusable, next]
+      let i = 0
+      apiRequest.mockImplementation((_m, _e, _d, onSuccess) => onSuccess(list[Math.min(i++, list.length - 1)]))
+      const render = vi.fn()
+      const page = Object.create(ns.APMPageImpl.prototype)
+      page.isReady = true
+      ns.ContextImpl.context.page = { render }
+      apiRequest.mockClear()
+      i = 0
+      ns.APIImpl.markReloadAfterRedirectPoll()
+      page.load(ns.APIImpl.getCurrentStep)
+      expect(apiRequest).toHaveBeenCalledTimes(2)
+      expect(apiRequest.mock.calls[1][2].redirect).toEqual({ success: false, failure_reason: "error", failed_link_keys: ["app"] })
+      expect(render).toHaveBeenCalledTimes(1)
+      expect(render.mock.calls[0][0]).toBe(ns.APMViewRedirect)
+      expect(render.mock.calls[0][1].reloadedByRedirectPoll).toBe(true)
     })
 
     it("a load queued while the page is not ready takes the mark when it runs", () => {

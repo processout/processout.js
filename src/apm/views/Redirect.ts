@@ -36,6 +36,16 @@ module ProcessOut {
     /** The handler of the latest click (null when the pop-up was blocked), cancelled silently on unmount. */
     private currentHandler: { cancel: (options?: { silent?: boolean }) => void } | null = null
 
+    private redirectBaseline() {
+      const redirect = this.props.config.redirect
+      return {
+        actionId: this.props.config.action_id,
+        redirectUrl: redirect.url,
+        redirectKey: getRedirectKey(redirect),
+        redirectType: redirect.type,
+      }
+    }
+
     styles = css`
       .redirect-headless-loading {
         justify-content: center;
@@ -176,13 +186,14 @@ module ProcessOut {
     }
 
     /**
-     * The redirect poll and the tab-close check need an action id. Without one the backend is the legacy module/apm,
-     * where even one poll can call the gateway early (e.g. create_token on legacy tokenization) and a 5xx or 429
-     * answer would close the PSP tab: the widget then only waits for the tab, as before polling existed.
+     * The redirect poll and the tab-close check need an action id or a key on the opened link. Without either the
+     * backend is the legacy module/apm, where even one poll can call the gateway early (e.g. create_token on legacy
+     * tokenization) and a 5xx or 429 answer would close the PSP tab: the widget then only waits for the tab, as before
+     * polling existed.
      */
     private canPollStep(): boolean {
       const actionId = this.props.config.action_id
-      return typeof actionId === 'string' && actionId !== ''
+      return (typeof actionId === 'string' && actionId !== '') || getRedirectKey(this.props.config.redirect) !== undefined
     }
 
     handleRedirectClick() {
@@ -214,7 +225,7 @@ module ProcessOut {
       }
       const handler = ContextImpl.context.poClient.handleAction(
         this.props.config.redirect.url,
-        () => {
+        (token?: unknown) => {
             if (isStale()) {
               return
             }
@@ -225,7 +236,16 @@ module ProcessOut {
             }
             this.stepCompleted = true
             ContextImpl.context.events.emit('redirect-completed')
-            ContextImpl.context.page.load(APIImpl.getCurrentStep)
+            const isTokenizationRedirectResult =
+              ContextImpl.context.flow === 'tokenization' &&
+              typeof token === 'string' &&
+              token.indexOf('gway_req_') === 0
+            ContextImpl.context.page.load(
+              APIImpl.getCurrentStepAfterRedirect(
+                isTokenizationRedirectResult ? (token as string) : undefined,
+                this.redirectBaseline().redirectKey,
+              ),
+            )
         },
         (err) => {
           if (isStale()) {
@@ -242,7 +262,7 @@ module ProcessOut {
             this.cancelLastCheck()
             const checkId = this.lastCheckId
             this.cancelLastRedirectCheck = APIImpl.checkRedirectOnce(
-              { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
+              this.redirectBaseline(),
               {
                 onLeft: () => {
                   if (isStale() || checkId !== this.lastCheckId) {
@@ -275,7 +295,7 @@ module ProcessOut {
       // A blocked pop-up returns null (the error callback already ran): no polling then.
       if (handler && this.canPollStep()) {
         this.stopRedirectPolling = APIImpl.pollRedirect(
-          { actionId: this.props.config.action_id, redirectUrl: this.props.config.redirect.url },
+          this.redirectBaseline(),
           () => {
             if (isStale()) {
               return
@@ -302,7 +322,7 @@ module ProcessOut {
         return page({ className: 'redirect-headless-empty', 'aria-hidden': 'true' })
       }
 
-      const redirectLabel = `Pay ${formatCurrency(this.props.config.invoice.amount, this.props.config.invoice.currency)}`;
+      const redirectLabel = redirectButtonLabel(this.props.config);
       return (
         Main({
             config: this.props.config,

@@ -444,7 +444,7 @@ export function loadApmApi(): Record<string, any> {
  * their `ProcessOut` namespace. The view base class, UI helpers and `ActionHandlerOptions` are inert stand-ins, and
  * `window` / `sessionStorage` are shimmed; tests stub `APIImpl.pollRedirect` where polling is not under test.
  */
-export function loadApmRedirectView(): Record<string, any> {
+export function loadApmRedirectView(opts: { realPopupFallback?: boolean } = {}): Record<string, any> {
   const js = [
     compile("src/apm/Context.ts"),
     `const { ContextImpl } = ProcessOut;`,
@@ -452,14 +452,19 @@ export function loadApmRedirectView(): Record<string, any> {
     `const { storage } = ProcessOut;`,
     `const COUNTRY_DICT = {};`,
     compile("src/apm/API.ts"),
-    `const { APIImpl } = ProcessOut;`,
+    `const { APIImpl, getRedirectKey } = ProcessOut;`,
     `const elements = { div: () => null };`,
     `const css = () => "";`,
     `class APMViewImpl { constructor(container, shadow, props) { this.props = props } componentWillUnmount() {} }`,
     `class ActionHandlerOptions { constructor(gatewayName, gatewayLogo) { this.gatewayName = gatewayName; this.gatewayLogo = gatewayLogo } }`,
-    `const APMPageImpl = class {}, APMViewPopupBlockedFallback = class {};`,
-    `const Main = () => null, Button = () => null, CancelButton = () => null, Header = () => null, SubHeader = () => null;`,
-    `const Loader = () => null, page = () => null, formatCurrency = () => "";`,
+    `const APMPageImpl = class {}${opts.realPopupFallback ? "" : ", APMViewPopupBlockedFallback = class {}"};`,
+    `const Main = (props) => props.buttons, Button = (props, label) => label, CancelButton = () => null, Header = () => null, SubHeader = () => null;`,
+    `const Loader = () => null, page = () => null;`,
+    compile("src/apm/utils.ts"),
+    `const { formatCurrency, redirectButtonLabel } = ProcessOut;`,
+    ...(opts.realPopupFallback
+      ? [compile("src/apm/views/PopupBlockedFallback.ts"), `const { APMViewPopupBlockedFallback } = ProcessOut;`]
+      : []),
     compile("src/apm/views/Redirect.ts"),
   ].join("\n")
 
@@ -481,9 +486,10 @@ export function loadApmRedirectView(): Record<string, any> {
     "exports",
     "window",
     "sessionStorage",
+    "navigator",
     `${js}\nmodule.exports = ProcessOut;`,
   )
-  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim)
+  run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim, { language: "en-US" })
   return moduleShim.exports
 }
 
@@ -533,4 +539,90 @@ export function loadApmImpl(): Record<string, any> {
   )
   run(moduleShim, moduleShim.exports, windowShim, sessionStorageShim, {})
   return moduleShim.exports
+}
+
+/**
+ * Load `src/processout/processout.ts` (the core client) and return its `ProcessOut` namespace. `window` and
+ * `XMLHttpRequest` are injected. Like the build (`scripts/append-script-metadata.js`), `scriptVersion` is
+ * assigned on the namespace after the bundle, which is where the compiled code reads `SCRIPT_VERSION` from.
+ */
+export function loadProcessOut(
+  window: Record<string, any>,
+  XMLHttpRequest: unknown,
+  scriptVersion?: string,
+): Record<string, any> {
+  const js = compile("src/processout/processout.ts")
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "XMLHttpRequest",
+    `${js}\n${scriptVersion ? `ProcessOut.SCRIPT_VERSION = ${JSON.stringify(scriptVersion)};` : ""}\nmodule.exports = ProcessOut;`,
+  )
+  run(moduleShim, moduleShim.exports, window, XMLHttpRequest)
+  return moduleShim.exports
+}
+
+/**
+ * Load the APM context, storage, API client (for the real `isPendingState`) and the real page (`src/apm/Page.ts`) and
+ * return their `ProcessOut` namespace. The DOM, theme and style helpers are shimmed so the page constructs in Shadow
+ * DOM mode. The views are fake classes that record `mount` / `unmount` calls in the returned `mounted` list, so tests can
+ * assert which view the page renders. `APMViewCancelRequest` stands in for any non-pending view.
+ */
+export function loadApmPage(): { namespace: Record<string, any>; mounted: string[] } {
+  const js = [
+    compile("src/apm/Context.ts"),
+    `const { ContextImpl } = ProcessOut;`,
+    compile("src/apm/Storage.ts"),
+    `const { storage } = ProcessOut;`,
+    `const COUNTRY_DICT = {};`,
+    compile("src/apm/API.ts"),
+    `const { APIImpl, isPendingState } = ProcessOut;`,
+    `const ThemeImpl = { instance: { createStyles: () => "", get: () => '"Work sans", Arial, sans-serif' } };`,
+    `const injectStyleTag = () => {};`,
+    `class FakeView { constructor(container, shadow, props) { this.props = props; this.mounted = false } mount() { this.mounted = true; mounted.push("mount:" + this.constructor.name) } unmount() { this.mounted = false; mounted.push("unmount:" + this.constructor.name) } }`,
+    `class APMViewRedirect extends FakeView {}`,
+    `class APMViewNextSteps extends FakeView {}`,
+    `class APMViewSuccess extends FakeView {}`,
+    `class APMViewPending extends FakeView {}`,
+    `class APMViewError extends FakeView {}`,
+    `class APMViewCancelRequest extends FakeView {}`,
+    compile("src/apm/Page.ts"),
+    `Object.assign(ProcessOut, { APMViewRedirect, APMViewNextSteps, APMViewSuccess, APMViewPending, APMViewError, APMViewCancelRequest });`,
+  ].join("\n")
+
+  const mounted: string[] = []
+  const makeElement = (): Record<string, any> => ({
+    setAttribute() {},
+    appendChild() {},
+    attachShadow: () => ({ appendChild() {} }),
+  })
+  const documentShim = {
+    createElement: makeElement,
+    head: { querySelector: () => ({}), appendChild() {} },
+  }
+  const ElementShim = { prototype: { attachShadow: () => ({}) } }
+
+  const moduleShim = { exports: {} as Record<string, any> }
+  const run = new Function(
+    "module",
+    "exports",
+    "window",
+    "sessionStorage",
+    "document",
+    "Element",
+    "mounted",
+    `${js}\nmodule.exports = ProcessOut;`,
+  )
+  run(
+    moduleShim,
+    moduleShim.exports,
+    { location: { host: "merchant.test" } },
+    { getItem: () => null, setItem() {}, removeItem() {} },
+    documentShim,
+    ElementShim,
+    mounted,
+  )
+  return { namespace: moduleShim.exports, mounted }
 }

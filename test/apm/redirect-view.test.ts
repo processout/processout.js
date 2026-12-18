@@ -3,7 +3,9 @@ import { loadApmRedirectView } from "../support/loadNamespace"
 
 const URL = "https://pay.example/redirect"
 
-function setup(opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean } = {}) {
+function setup(
+  opts: { handler?: any | null; redirect?: any; actionId?: string | null; reloadedByRedirectPoll?: boolean; flow?: string; redirectKey?: string } = {},
+) {
   const ns = loadApmRedirectView()
   const handler = opts.handler === undefined ? { cancel: vi.fn() } : opts.handler
   const stops: Array<ReturnType<typeof vi.fn>> = []
@@ -23,13 +25,16 @@ function setup(opts: { handler?: any | null; redirect?: any; actionId?: string |
     return cancel
   })
   ns.APIImpl.getCurrentStep = vi.fn()
-  const calls: Array<{ success: () => void; error: (err: any) => void }> = []
+  const resultLoader = vi.fn()
+  ns.APIImpl.getCurrentStepAfterRedirect = vi.fn(() => resultLoader)
+  const calls: Array<{ success: (token?: unknown) => void; error: (err: any) => void }> = []
   const events = { emit: vi.fn(), on: vi.fn() }
   const page = { load: vi.fn(), criticalFailure: vi.fn() }
   ns.ContextImpl.instance.initialise({
     events,
     page,
     redirect: opts.redirect || {},
+    flow: opts.flow,
     poClient: {
       handleAction: vi.fn((_url: string, success: () => void, error: (err: any) => void) => {
         calls.push({ success, error })
@@ -40,11 +45,11 @@ function setup(opts: { handler?: any | null; redirect?: any; actionId?: string |
   const view = new ns.APMViewRedirect(null, null, {
     config: {
       ...(opts.actionId === null ? {} : { action_id: opts.actionId === undefined ? "act_1" : opts.actionId }),
-      redirect: { url: URL },
+      redirect: { url: URL, ...(opts.redirectKey ? { key: opts.redirectKey } : {}) },
     },
     ...(opts.reloadedByRedirectPoll ? { reloadedByRedirectPoll: true } : {}),
   })
-  return { ns, view, handler, stops, polls, calls, events, page, checks, cancels }
+  return { ns, view, resultLoader, handler, stops, polls, calls, events, page, checks, cancels }
 }
 
 const emitted = (events: any, name: string) => events.emit.mock.calls.filter((c: any[]) => c[0] === name)
@@ -54,11 +59,50 @@ describe("APMViewRedirect polling", () => {
     vi.clearAllMocks()
   })
 
+  it("tokenization: a gway_req_ token from the handler goes to the next step as the redirect result", () => {
+    const { view, ns, calls, page, resultLoader } = setup({ flow: "tokenization" })
+    view.handleRedirectClick()
+    calls[0].success("gway_req_abc")
+    expect(ns.APIImpl.getCurrentStepAfterRedirect).toHaveBeenCalledWith("gway_req_abc", undefined)
+    expect(page.load).toHaveBeenCalledTimes(1)
+    expect(page.load).toHaveBeenCalledWith(resultLoader)
+  })
+
+  it.each([[undefined], [""], ["other_abc"], [42]])("tokenization: token %j loads the step without a redirect result", (token) => {
+    const { view, ns, calls, page, resultLoader } = setup({ flow: "tokenization" })
+    view.handleRedirectClick()
+    calls[0].success(token)
+    expect(ns.APIImpl.getCurrentStepAfterRedirect).toHaveBeenCalledWith(undefined, undefined)
+    expect(page.load).toHaveBeenCalledWith(resultLoader)
+  })
+
+  it("authorization: a gway_req_ token is ignored", () => {
+    const { view, ns, calls, page, resultLoader } = setup({ flow: "authorization" })
+    view.handleRedirectClick()
+    calls[0].success("gway_req_abc")
+    expect(ns.APIImpl.getCurrentStepAfterRedirect).toHaveBeenCalledWith(undefined, undefined)
+    expect(page.load).toHaveBeenCalledWith(resultLoader)
+  })
+
   it("starts pollRedirect with the action_id and the url on click", () => {
     const { view, ns, polls } = setup()
     view.handleRedirectClick()
     expect(ns.APIImpl.pollRedirect).toHaveBeenCalledTimes(1)
     expect(polls[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL })
+  })
+
+  it("passes the key and type of the redirect in the baseline to pollRedirect", () => {
+    const { view, polls } = setup()
+    view.props.config.redirect = { url: URL, key: "k1", type: "deep_link" }
+    view.handleRedirectClick()
+    expect(polls[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL, redirectKey: "k1", redirectType: "deep_link" })
+  })
+
+  it("treats an empty key as no key in the baseline", () => {
+    const { view, polls } = setup()
+    view.props.config.redirect = { url: URL, key: "" }
+    view.handleRedirectClick()
+    expect(polls[0].baseline.redirectKey).toBeUndefined()
   })
 
   it("onLeftRedirect silently cancels, emits redirect-completed once and reloads once", () => {
@@ -145,6 +189,14 @@ describe("APMViewRedirect last poll after the tab was closed", () => {
     expect(ns.APIImpl.checkRedirectOnce).toHaveBeenCalledTimes(1)
     expect(checks[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL })
     expect(emitted(events, "failure")).toHaveLength(0)
+  })
+
+  it("tab_closed passes the key and type of the redirect in the baseline", () => {
+    const { view, calls, checks } = setup()
+    view.props.config.redirect = { url: URL, key: "k1", type: "web" }
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(checks[0].baseline).toEqual({ actionId: "act_1", redirectUrl: URL, redirectKey: "k1", redirectType: "web" })
   })
 
   it("onLeft emits redirect-completed once and reloads once, with no failure", () => {
@@ -289,6 +341,20 @@ describe("APMViewRedirect without an action id (legacy backend)", () => {
       ])
     })
   }
+
+  it("a link key without an action_id still polls while the tab is open", () => {
+    const { view, ns } = setup({ actionId: null, redirectKey: "web" })
+    view.handleRedirectClick()
+    expect(ns.APIImpl.pollRedirect).toHaveBeenCalledTimes(1)
+  })
+
+  it("a link key without an action_id still checks once when the tab is closed", () => {
+    const { view, ns, calls, events } = setup({ actionId: null, redirectKey: "web" })
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(ns.APIImpl.checkRedirectOnce).toHaveBeenCalledTimes(1)
+    expect(emitted(events, "failure")).toHaveLength(0)
+  })
 })
 
 describe("APMViewRedirect reload after the redirect poll", () => {
@@ -513,5 +579,161 @@ describe("APMViewRedirect stale callbacks", () => {
 
     view.componentWillUnmount()
     expect(retryHandler.cancel).toHaveBeenCalledWith({ silent: true })
+  })
+})
+
+describe("redirect button label", () => {
+  function renderButtons(config: any) {
+    const { ns, view } = setup()
+    ns.ContextImpl.context.confirmation = { allowCancelation: false }
+    view.props.config = config
+    return view.render()
+  }
+
+  it("shows the amount when the invoice is present", () => {
+    const buttons = renderButtons({
+      action_id: "act_1",
+      redirect: { url: URL, hint: "Continue to payment" },
+      invoice: { amount: "10.50", currency: "USD" },
+    })
+    expect(buttons[0]).toBe("Pay $10.50")
+  })
+
+  it("renders without throwing and shows the trimmed hint when there is no invoice", () => {
+    const buttons = renderButtons({ action_id: "act_1", redirect: { url: URL, hint: "  Continue to payment " } })
+    expect(buttons[0]).toBe("Continue to payment")
+  })
+
+  it("falls back to Continue without invoice and without a hint", () => {
+    expect(renderButtons({ redirect: { url: URL } })[0]).toBe("Continue")
+    expect(renderButtons({ redirect: { url: URL, hint: "   " } })[0]).toBe("Continue")
+  })
+
+  it("redirectButtonLabel covers configs used by the popup-blocked fallback", () => {
+    const { ns } = setup()
+    expect(ns.redirectButtonLabel({ redirect: { url: URL, hint: "Go" } })).toBe("Go")
+    expect(ns.redirectButtonLabel({ redirect: { url: URL } })).toBe("Continue")
+    expect(ns.redirectButtonLabel({})).toBe("Continue")
+    expect(ns.redirectButtonLabel({ invoice: { amount: "1", currency: "EUR" } })).toBe("Pay €1.00")
+  })
+})
+
+describe("popup-blocked fallback button label", () => {
+  function renderButtons(config: any) {
+    const ns = loadApmRedirectView({ realPopupFallback: true })
+    ns.ContextImpl.instance.initialise({ events: { emit: vi.fn(), on: vi.fn() }, page: {}, redirect: {}, poClient: {} })
+    ns.ContextImpl.context.confirmation = { allowCancelation: false }
+    const view = new ns.APMViewPopupBlockedFallback(null, null, { config, onRetry: vi.fn() })
+    return view.render()
+  }
+
+  it("shows the hint without throwing when there is no invoice", () => {
+    const buttons = renderButtons({ redirect: { url: URL, hint: "Continue to payment" } })
+    expect(buttons[0]).toBe("Continue to payment")
+  })
+
+  it("shows the amount when the invoice is present", () => {
+    const buttons = renderButtons({
+      redirect: { url: URL, hint: "Continue to payment" },
+      invoice: { amount: "10.50", currency: "USD" },
+    })
+    expect(buttons[0]).toBe("Pay $10.50")
+  })
+})
+
+describe("APMViewRedirect redirect success report on reload", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    return () => void vi.useRealTimers()
+  })
+
+  const closed = { code: "customer.canceled", message: "closed", metadata: { reason: "tab_closed" } }
+
+  // Real API client: only the transport is a mock, so the loader given to page.load can be run
+  function setupReal(opts: { flow?: string } = {}) {
+    const ns = loadApmRedirectView()
+    const apiRequest = vi.fn()
+    const calls: Array<{ success: (token?: unknown) => void; error: (err: any) => void }> = []
+    const page = { load: vi.fn(), criticalFailure: vi.fn() }
+    ns.ContextImpl.instance.initialise({
+      events: { emit: vi.fn(), on: vi.fn() },
+      page,
+      redirect: {},
+      flow: opts.flow || "authorization",
+      invoiceId: "iv_test",
+      customerId: "cust_test",
+      customerTokenId: "tok_test",
+      gatewayConfigurationId: "gway_conf_test",
+      confirmation: { requiresAction: false, timeout: 900 },
+      success: { enabled: true, autoDismissDuration: 3, manualDismissDuration: 60, requiresAction: false },
+      logger: { error: vi.fn(), warn: vi.fn() },
+      poClient: {
+        apiRequest,
+        handleAction: vi.fn((_url: string, success: () => void, error: (err: any) => void) => {
+          calls.push({ success, error })
+          return { cancel: vi.fn() }
+        }),
+      },
+    })
+    const view = new ns.APMViewRedirect(null, null, {
+      config: { action_id: "act_1", redirect: { url: URL, key: "k1", type: "web" } },
+    })
+    return { ns, view, apiRequest, calls, page }
+  }
+
+  const runLoader = (ns: Record<string, any>, page: { load: ReturnType<typeof vi.fn> }, apiRequest: ReturnType<typeof vi.fn>) => {
+    const loader = page.load.mock.calls[0][0]
+    apiRequest.mockClear()
+    // The plain getCurrentStep is a static method, so it needs its class as this
+    loader.call(ns.APIImpl, {})
+    return apiRequest.mock.calls[0][2]
+  }
+
+  it("success before the first poll answer reloads with the key", () => {
+    const { ns, view, calls, page, apiRequest } = setupReal()
+    view.handleRedirectClick()
+    calls[0].success()
+    expect(runLoader(ns, page, apiRequest).redirect).toEqual({ success: true, key: "k1" })
+  })
+
+  it("tab-close check that finds the payment left reloads without the report", () => {
+    const { ns, view, calls, page, apiRequest } = setupReal()
+    apiRequest.mockImplementation((_m: any, _e: any, _d: any, onSuccess: any) =>
+      onSuccess({ success: true, state: "SUCCESS" }),
+    )
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(page.load).toHaveBeenCalledTimes(1)
+    expect(page.load).toHaveBeenCalledWith(ns.APIImpl.getCurrentStep)
+    expect(runLoader(ns, page, apiRequest)).not.toHaveProperty("redirect")
+  })
+
+  it("tokenization: a gway_req_ token success sends the result and the key in one request", () => {
+    const { ns, view, calls, page, apiRequest } = setupReal({ flow: "tokenization" })
+    view.handleRedirectClick()
+    calls[0].success("gway_req_abc")
+    const body = runLoader(ns, page, apiRequest)
+    expect(apiRequest).toHaveBeenCalledTimes(1)
+    expect(body._redirect_result).toBe("gway_req_abc")
+    expect(body.redirect).toEqual({ success: true, key: "k1" })
+  })
+
+  it("a key left by an unanswered chain is not sent for a later view with another key", () => {
+    const { ns, view, calls, page, apiRequest } = setupReal()
+    // The tab-close check finds the payment still on the step
+    apiRequest.mockImplementation((_m: any, _e: any, _d: any, onSuccess: any) =>
+      onSuccess({ success: true, state: "NEXT_STEP_REQUIRED", action_id: "act_1", redirect: { hint: "", url: URL, key: "k1" } }),
+    )
+    view.handleRedirectClick()
+    calls[0].error(closed)
+    expect(page.load).not.toHaveBeenCalled()
+
+    const later = new ns.APMViewRedirect(null, null, {
+      // No action_id and no key: this view starts no poll chain, so nothing replaces the pending key
+      config: { redirect: { url: URL } },
+    })
+    later.handleRedirectClick()
+    calls[1].success()
+    expect(runLoader(ns, page, apiRequest)).not.toHaveProperty("redirect")
   })
 })

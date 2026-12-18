@@ -59,7 +59,6 @@ module ProcessOut {
         onSuccess: ({ elements, ...config }) => {
           const reloaded = reloadedByRedirectPoll
           reloadedByRedirectPoll = false
-          const previousState = this.state
           this.state = config.state
           callback && callback(null, this.state);
 
@@ -82,11 +81,13 @@ module ProcessOut {
           }
 
           if (isPendingState(config.state)) {
-            // Only render on the transition INTO a pending state. Background polling responses
+            // Render unless the Pending view is already mounted. Background polling responses
             // (PENDING → PENDING, PENDING → AUTHORIZATION_PENDING) must not re-render — that would unmount the Pending view,
             // wiping displayed instructions/QR codes and resetting the countdown timer (see
-            // Pending.ts componentWillUnmount removing pending.startTime).
-            if (!isPendingState(previousState)) {
+            // Pending.ts componentWillUnmount removing pending.startTime). Checking the mounted view rather than the
+            // previous state also covers returning from another view (e.g. cancel request "Back to payment"),
+            // since render() does not update the state.
+            if (!(this.currentView instanceof APMViewPending)) {
               ContextImpl.context.page.render(APMViewPending, { elements, config })
             }
           }
