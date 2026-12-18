@@ -264,6 +264,11 @@ module ProcessOut {
   let POLLING_OWNER: number | null = null
   /** stop() of the latest redirect poll chain, so a new chain can end the previous one. */
   let REDIRECT_POLL_STOP: (() => void) | null = null
+  /**
+   * Redirect success report of the latest poll chain that the api did not acknowledge yet. getCurrentStepAfterRedirect
+   * hands it to the reload once; a chain clears it only for its own token.
+   */
+  let PENDING_REDIRECT_REPORT: { token: number, key: string } | null = null
   /** Set when the redirect poll or the tab-close check reloads the step: the next load must not auto-open another tab. */
   let RELOAD_AFTER_REDIRECT_POLL = false
 
@@ -619,12 +624,25 @@ module ProcessOut {
     }
 
     /**
-     * Step loader for the tokenize call after a redirect: it carries the gateway return the checkout page sent,
-     * the gateway needs it to finish tokenization.
+     * Step loader for the reload after the redirect tab posted back. When a redirect poll chain has not been
+     * answered by the api yet, the redirect success report would be lost with the reload, so the reload carries it
+     * once, in the same request as the gateway return (when given). The body is built when the loader runs, so
+     * a report that was acknowledged in the meantime is not sent again. redirectKey is the key of the link the
+     * reloading view opened: the report is only attached when it is the pending one, so a key left over from a chain
+     * of another link (e.g. after the tab-close check found the payment still on the step) is never sent for a later
+     * step. The pending report is dropped whenever the loader runs.
      */
-    public static getCurrentStepWithRedirectResult(redirectResult: string) {
+    public static getCurrentStepAfterRedirect(redirectResult?: string, redirectKey?: string) {
       return (options: APIOptions<AuthorizationSuccessResponse | TokenizationSuccessResponse, AuthorizationValidationResponse | TokenizationValidationResponse>) => {
-        return this.post({ ...this.currentStepBody(), _redirect_result: redirectResult }, options)
+        const body: Record<string, unknown> = { ...this.currentStepBody() }
+        if (redirectResult !== undefined) {
+          body._redirect_result = redirectResult
+        }
+        if (PENDING_REDIRECT_REPORT && redirectKey && PENDING_REDIRECT_REPORT.key === redirectKey) {
+          body.redirect = buildRedirectSuccessReport(PENDING_REDIRECT_REPORT.key)
+        }
+        PENDING_REDIRECT_REPORT = null
+        return this.post(body, options)
       }
     }
 
@@ -1256,6 +1274,7 @@ module ProcessOut {
       INITIAL_MAX_RETRIES = 0;
       POLLING_ATTEMPT = 0;
       POLLING_OWNER = null;
+      PENDING_REDIRECT_REPORT = null;
     }
 
     /**
@@ -1272,7 +1291,10 @@ module ProcessOut {
      * cancels this chain: a newer request (e.g. the reload) is left alone.
      * Only called once the redirect tab opened, hence with a baseline.redirectKey the chain's requests carry the
      * report that the customer reached the PSP through that link, until the api answered once (a network failure
-     * is no answer: the next poll sends it again). The answer is handled like any poll answer.
+     * is no answer: the next poll sends it again). The answer is handled like any poll answer. When the redirect tab
+     * posts back before the api answered, the report is handed to the reload (getCurrentStepAfterRedirect).
+     * The reload can repeat a report whose poll was still in flight at that moment (stop() drops that answer), so the
+     * api sees the same key twice: it is the same success report, sent until acknowledged.
      */
     public static pollRedirect(baseline: RedirectBaseline, onLeftRedirect: () => void): () => void {
       if (REDIRECT_POLL_STOP) {
@@ -1281,12 +1303,21 @@ module ProcessOut {
 
       const token = ++REDIRECT_POLL_TOKEN;
       let active = true;
+      PENDING_REDIRECT_REPORT = baseline.redirectKey ? { token, key: baseline.redirectKey } : null;
       POLLING_RESET_PENDING = false;
       // The shared backoff counter is reset by every non-pending answer, so the chain keeps its own count.
       let attempt = 0;
       const startedAt = Date.now();
       // Whether the api answered a request of this chain (the redirect report is sent until it did)
       let answered = false;
+
+      const markAnswered = () => {
+        answered = true;
+        // Defensive: a stale chain's answer is dropped before it gets here, but it must never clear a newer key
+        if (PENDING_REDIRECT_REPORT && PENDING_REDIRECT_REPORT.token === token) {
+          PENDING_REDIRECT_REPORT = null;
+        }
+      };
 
       const timedOut = () => Date.now() - startedAt >= ContextImpl.context.confirmation.timeout * 1000;
 
@@ -1368,7 +1399,7 @@ module ProcessOut {
           // Make sure a PENDING answer is reported to us even when the pending view was shown before
           hasReturnedFirstPending: false,
           onSuccess: (data: AuthorizationSuccessResponse | TokenizationSuccessResponse) => {
-            answered = true;
+            markAnswered();
             if (!active) {
               return;
             }
@@ -1379,11 +1410,11 @@ module ProcessOut {
             leave();
           },
           onError: () => {
-            answered = true;
+            markAnswered();
             leave();
           },
           onFailure: () => {
-            answered = true;
+            markAnswered();
             leave();
           },
           onNetworkFailure: () => schedule(),

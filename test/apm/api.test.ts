@@ -116,9 +116,9 @@ describe("APM API buy and tokenize", () => {
   })
 
   describe("redirect result", () => {
-    it("getCurrentStepWithRedirectResult posts _redirect_result to the tokenize endpoint with the step body", () => {
+    it("getCurrentStepAfterRedirect posts _redirect_result to the tokenize endpoint with the step body", () => {
       const { ns, apiRequest } = setup(tokenizationFlow)
-      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
       expect(apiRequest).toHaveBeenCalledTimes(1)
       expect(apiRequest.mock.calls[0][0]).toBe("POST")
       expect(apiRequest.mock.calls[0][1]).toBe("customers/cust_test/apm-tokens/tok_test/tokenize")
@@ -128,7 +128,7 @@ describe("APM API buy and tokenize", () => {
 
     it("the poll after a PENDING answer does not repeat _redirect_result", () => {
       const { ns, apiRequest } = setup(tokenizationFlow)
-      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
       expect(apiRequest).toHaveBeenCalledTimes(1)
       // First poll fires after the 3s minimum backoff
       vi.advanceTimersByTime(3000)
@@ -148,7 +148,7 @@ describe("APM API buy and tokenize", () => {
         .mockImplementationOnce((_method, _endpoint, _data, onSuccess) =>
           onSuccess({ success: true, state: "PENDING" }),
         )
-      ns.APIImpl.getCurrentStepWithRedirectResult("gway_req_x")({})
+      ns.APIImpl.getCurrentStepAfterRedirect("gway_req_x")({})
       // Retry fires after 1s; PENDING then keeps polling (first poll after 3s), so stop before it
       vi.advanceTimersByTime(1000)
 
@@ -2109,6 +2109,95 @@ describe("APM API buy and tokenize", () => {
     describe("redirect report", () => {
       const keyed = { actionId: "act_1", redirectUrl: url, redirectKey: "app" }
       const report = { success: true, key: "app" }
+
+      describe("handed to the reload", () => {
+        const loadAfter = (
+          ns: Record<string, any>,
+          apiRequest: ReturnType<typeof setup>["apiRequest"],
+          result?: string,
+          key: string | null = "app",
+        ) => {
+          apiRequest.mockClear()
+          ns.APIImpl.getCurrentStepAfterRedirect(result, key === null ? undefined : key)({})
+          return apiRequest.mock.calls[0][2]
+        }
+
+        it("the loader carries the report when called before any answer", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined, redirect: report })
+        })
+
+        it("the loader carries no report after a poll was answered", () => {
+          const { ns, apiRequest } = start(keyed)
+          advancePolls(ns, 1)
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("the loader still carries the report after a poll network failure", () => {
+          const { ns, apiRequest } = start(keyed)
+          failWith(apiRequest, { status: 0 })
+          advancePolls(ns, 1)
+          expect(loadAfter(ns, apiRequest).redirect).toEqual(report)
+        })
+
+        it("the loader sends the redirect result and the report in one body", () => {
+          const { ns, apiRequest } = start(keyed)
+          const body = loadAfter(ns, apiRequest, "gway_req_x")
+          expect(apiRequest).toHaveBeenCalledTimes(1)
+          expect(body._redirect_result).toBe("gway_req_x")
+          expect(body.redirect).toEqual(report)
+        })
+
+        it("the loader without a redirect result has no _redirect_result", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("_redirect_result")
+        })
+
+        it("the report is consumed by the first reload", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest)).toHaveProperty("redirect")
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("stopping the chain keeps the report for the reload", () => {
+          const { ns, apiRequest, stop } = start(keyed)
+          stop()
+          expect(loadAfter(ns, apiRequest).redirect).toEqual(report)
+        })
+
+        it("a chain without a key leaves the body like getCurrentStep", () => {
+          const { ns, apiRequest } = start({ actionId: "act_1", redirectUrl: url })
+          expect(loadAfter(ns, apiRequest)).toEqual({ gateway_configuration_id: "gway_conf_test", source: undefined })
+        })
+
+        it("a chain without a key drops the report of the previous chain", () => {
+          const { ns, apiRequest } = start(keyed)
+          ns.APIImpl.pollRedirect({ actionId: "act_1", redirectUrl: url }, vi.fn())
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("cancelPolling clears the report", () => {
+          const { ns, apiRequest } = start(keyed)
+          ns.APIImpl.cancelPolling()
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader for another key sends no report and drops the pending one", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest, undefined, "other")).not.toHaveProperty("redirect")
+          expect(loadAfter(ns, apiRequest)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader without a key sends no report", () => {
+          const { ns, apiRequest } = start(keyed)
+          expect(loadAfter(ns, apiRequest, undefined, null)).not.toHaveProperty("redirect")
+        })
+
+        it("a loader for the matching key sends the report", () => {
+          const { ns, apiRequest } = start({ ...keyed, redirectKey: "second" })
+          expect(loadAfter(ns, apiRequest, undefined, "second").redirect).toEqual({ success: true, key: "second" })
+        })
+      })
 
       it("the first poll carries the report, later ones do not", () => {
         const { ns, apiRequest, onLeft } = start(keyed)

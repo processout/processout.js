@@ -236,15 +236,16 @@ module ProcessOut {
             }
             this.stepCompleted = true
             ContextImpl.context.events.emit('redirect-completed')
-            if (
+            const isTokenizationRedirectResult =
               ContextImpl.context.flow === 'tokenization' &&
               typeof token === 'string' &&
               token.indexOf('gway_req_') === 0
-            ) {
-              ContextImpl.context.page.load(APIImpl.getCurrentStepWithRedirectResult(token))
-            } else {
-              ContextImpl.context.page.load(APIImpl.getCurrentStep)
-            }
+            ContextImpl.context.page.load(
+              APIImpl.getCurrentStepAfterRedirect(
+                isTokenizationRedirectResult ? (token as string) : undefined,
+                this.redirectBaseline().redirectKey,
+              ),
+            )
         },
         (err) => {
           if (isStale()) {
