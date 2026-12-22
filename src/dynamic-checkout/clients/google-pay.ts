@@ -268,14 +268,26 @@ module ProcessOut {
             },
           )
         })
-        .catch(error =>
+        .catch(error => {
+          // The Google Pay SDK rejects with statusCode "CANCELED" when the shopper closes the sheet
+          if (error && error.statusCode === "CANCELED") {
+            DynamicCheckoutEventsUtils.dispatchPaymentCancelledEvent({
+              payment_method_name: "google_pay",
+              payment_method_display_name: this.getGooglePayPaymentMethodName(invoiceData),
+              invoice_id: this.paymentConfig.invoiceId,
+              return_url: this.paymentConfig.invoiceDetails.return_url || null,
+            })
+          }
+
+          // TODO(POROK-1179): after one release, stop dispatching google_pay_load_error for
+          // "CANCELED". It is kept for now for merchants that still treat it as the cancel signal.
           DynamicCheckoutEventsUtils.dispatchGooglePayLoadError(
             error,
             this.paymentConfig.invoiceId,
             this.getGooglePayPaymentMethodName(invoiceData),
             this.paymentConfig.invoiceDetails.return_url || null,
-          ),
-        )
+          )
+        })
     }
 
     private prepareIsReadyToPayRequest(invoiceData: Invoice) {

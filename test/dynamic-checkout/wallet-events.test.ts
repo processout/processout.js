@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CapturedEvent, loadDynamicCheckout } from "../support/loadNamespace"
 
 const PAYMENT_SUBMITTED = "processout_dynamic_checkout_payment_submitted"
+const PAYMENT_CANCELLED = "processout_dynamic_checkout_payment_cancelled"
+const GOOGLE_PAY_LOAD_ERROR = "processout_dynamic_checkout_google_pay_load_error"
 
 let ProcessOut: Record<string, any>
 let dispatchedEvents: CapturedEvent[]
@@ -61,16 +63,34 @@ describe("Google Pay", () => {
     })
   })
 
-  it("does not dispatch payment_submitted when the payment sheet is dismissed", async () => {
+  it("dispatches payment_cancelled, and not payment_submitted, when the payment sheet is dismissed", async () => {
     const { client, processOutInstance } = createClient(() =>
       Promise.reject({ statusCode: "CANCELED" }),
     )
 
     client.makePayment(invoiceData, () => ({}))
+    await vi.waitFor(() => expect(dispatchedEvents).toHaveLength(2))
+
+    // google_pay_load_error is still sent for one release, for backward compatibility
+    expect(getEventTypes()).toEqual([PAYMENT_CANCELLED, GOOGLE_PAY_LOAD_ERROR])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "google_pay",
+      payment_method_display_name: "GPay",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+    expect(dispatchedEvents[1].detail).toMatchObject({ statusCode: "CANCELED" })
+    expect(processOutInstance.tokenize).not.toHaveBeenCalled()
+  })
+
+  it("dispatches only google_pay_load_error when Google Pay fails", async () => {
+    const { client } = createClient(() => Promise.reject({ statusCode: "DEVELOPER_ERROR" }))
+
+    client.makePayment(invoiceData, () => ({}))
     await vi.waitFor(() => expect(dispatchedEvents).toHaveLength(1))
 
-    expect(getEventTypes()).not.toContain(PAYMENT_SUBMITTED)
-    expect(processOutInstance.tokenize).not.toHaveBeenCalled()
+    expect(getEventTypes()).toEqual([GOOGLE_PAY_LOAD_ERROR])
+    expect(dispatchedEvents[0].detail).toMatchObject({ statusCode: "DEVELOPER_ERROR" })
   })
 })
 
@@ -108,6 +128,20 @@ describe("Apple Pay", () => {
       PAYMENT_SUBMITTED,
       "processout_dynamic_checkout_apple_pay_authorized_post_process",
     ])
+    expect(dispatchedEvents[0].detail).toEqual({
+      payment_method_name: "apple_pay",
+      payment_method_display_name: "Apple Pay (CAT)",
+      invoice_id: "iv_test",
+      return_url: "https://merchant.test",
+    })
+  })
+
+  it("dispatches payment_cancelled when the user dismisses the payment sheet", () => {
+    const session = createSession()
+
+    session.oncancel({})
+
+    expect(getEventTypes()).toEqual([PAYMENT_CANCELLED])
     expect(dispatchedEvents[0].detail).toEqual({
       payment_method_name: "apple_pay",
       payment_method_display_name: "Apple Pay (CAT)",
