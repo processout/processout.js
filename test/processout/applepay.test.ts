@@ -161,3 +161,89 @@ describe("session handlers", () => {
     expect(session.abort).toHaveBeenCalledOnce()
   })
 })
+
+describe("billing contact as card address", () => {
+  const billingContact = {
+    addressLines: ["1 Infinite Loop", "Building 2", "Floor 3"],
+    locality: "Cupertino",
+    administrativeArea: "CA",
+    postalCode: "95014",
+    countryCode: "US",
+  }
+
+  // Creates the card on an authorized payment and returns the body sent to /cards
+  function authorize(
+    payment: Record<string, unknown>,
+    options: { useBillingContact?: boolean; data?: Record<string, unknown> } = {},
+  ) {
+    const ProcessOut = loadApplePay(FakeApplePaySession)
+    const apiRequest = vi.fn()
+    const applePay = new ProcessOut.ApplePayWrapper({
+      endpoint: (_api: string, path: string) => path,
+      apiRequest,
+    }).newSession({ total: { label: "Order", amount: "10.00" } })
+
+    applePay.useBillingContactAsCardAddress = !!options.useBillingContact
+    applePay.onpaymentauthorizedPostprocess = vi.fn()
+    applePay.tokenize(options.data || {}, vi.fn(), vi.fn())
+    applePay.getSession().onpaymentauthorized({ payment })
+
+    const [, url, body] = apiRequest.mock.calls[0]
+    expect(url).toBe("/cards")
+
+    return body
+  }
+
+  it("does not send the billing contact when the option is off", () => {
+    const body = authorize({ token: {}, billingContact })
+
+    expect(body.contact).toBeUndefined()
+    expect(body.applepay_response).toEqual({ token: {}, billingContact })
+  })
+
+  it("sends the billing contact as the card contact when the option is on", () => {
+    const body = authorize({ token: {}, billingContact }, { useBillingContact: true })
+
+    expect(body.contact).toEqual({
+      address1: "1 Infinite Loop",
+      address2: "Building 2, Floor 3",
+      city: "Cupertino",
+      state: "CA",
+      zip: "95014",
+      country_code: "US",
+    })
+  })
+
+  it("keeps an address already given in the tokenize data", () => {
+    const contact = { address1: "10 Downing St", country_code: "GB" }
+
+    const body = authorize(
+      { token: {}, billingContact },
+      { useBillingContact: true, data: { contact } },
+    )
+
+    expect(body.contact).toEqual(contact)
+  })
+
+  it("leaves the contact untouched when Apple Pay returns no billing contact", () => {
+    const body = authorize({ token: {} }, { useBillingContact: true })
+
+    expect(body.contact).toBeUndefined()
+  })
+
+  it("handles a partial billing contact and drops a zip the API would reject", () => {
+    const body = authorize(
+      { token: {}, billingContact: { countryCode: "GB", postalCode: "12345678901234567" } },
+      { useBillingContact: true },
+    )
+
+    expect(body.contact).toEqual({
+      address1: "",
+      address2: "",
+      city: "",
+      state: "",
+      zip: "",
+      country_code: "GB",
+    })
+  })
+})

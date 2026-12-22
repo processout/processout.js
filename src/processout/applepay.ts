@@ -99,6 +99,15 @@ module ProcessOut {
     public onmerchantvalidationerror: (err: Exception) => void;
 
     /**
+     * useBillingContactAsCardAddress can be set to save the billing address
+     * from the Apple Pay sheet as the card's address, unless the tokenize data
+     * already has one in `contact`. Apple Pay only returns it when the request
+     * has requiredBillingContactFields: ["postalAddress"]
+     * @type {boolean}
+     */
+    public useBillingContactAsCardAddress: boolean = false;
+
+    /**
      * ApplePay constructor
      * @param {ProcessOut} instance
      * @param {ApplePayPaymentRequest} req
@@ -163,6 +172,9 @@ module ProcessOut {
       this.session.onpaymentauthorized = function (event: any): void {
         var req = t.data;
         if (!req) req = {};
+        // The API ignores applepay_response.billingContact, so it is sent as the card contact
+        if (t.useBillingContactAsCardAddress)
+          t.applyBillingContact(req, event.payment && event.payment.billingContact);
         req.applepay_response = event.payment;
         req.token_type = "applepay";
         req.applepay_mid = t.request.merchantApplePayCertificateId;
@@ -203,6 +215,34 @@ module ProcessOut {
         this.onShippingContactSelectedHandler.bind(this);
       this.session.onshippingmethodselected =
         this.onShippingMethodSelectedHandler.bind(this);
+    }
+
+    /**
+     * applyBillingContact copies the Apple Pay billing address into the card
+     * contact sent to the API, unless the contact already has an address
+     * @param {any} req
+     * @param {any} billingContact
+     * @return {void}
+     */
+    protected applyBillingContact(req: any, billingContact: any): void {
+      if (!billingContact) return;
+
+      var contact = req.contact || {};
+      if (contact.address1 || contact.address2 || contact.city || contact.state || contact.zip)
+        return;
+
+      var lines: string[] = billingContact.addressLines || [];
+      var zip: string = billingContact.postalCode || "";
+
+      req.contact = {
+        address1: lines[0] || "",
+        address2: lines.slice(1).join(", "),
+        city: billingContact.locality || "",
+        state: billingContact.administrativeArea || "",
+        // The API rejects the whole card when the zip is longer than 16 characters
+        zip: zip.length <= 16 ? zip : "",
+        country_code: billingContact.countryCode || "",
+      };
     }
 
     /**

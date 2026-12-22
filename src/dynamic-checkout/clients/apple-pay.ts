@@ -90,12 +90,17 @@ module ProcessOut {
           merchantCapabilities: applePayPaymentMethodData.merchant_capabilities,
           merchantApplePayCertificateId: applePayPaymentMethodData.merchant_id,
           applePaySessionVersion: 14,
+          ...(this.paymentConfig.requireBillingAddress
+            ? { requiredBillingContactFields: ["postalAddress"] }
+            : {}),
         })
       } catch (err) {
         dispatchSessionError(err)
 
         throw err
       }
+
+      session.useBillingContactAsCardAddress = !!this.paymentConfig.requireBillingAddress
 
       session.onmerchantvalidated = () =>
         DynamicCheckoutEventsUtils.dispatchApplePayNewSessionEvent(

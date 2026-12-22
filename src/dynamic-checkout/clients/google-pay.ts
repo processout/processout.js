@@ -28,6 +28,8 @@ module ProcessOut {
       parameters: {
         allowedAuthMethods: string[]
         allowedCardNetworks: string[]
+        billingAddressRequired?: boolean
+        billingAddressParameters?: { format: "MIN" | "FULL" }
       }
       tokenizationSpecification: {
         type: string
@@ -47,6 +49,17 @@ module ProcessOut {
       merchantId: string
     }
   }
+  // Address returned by Google Pay with billingAddressParameters format "FULL"
+  interface GooglePayBillingAddress {
+    address1?: string
+    address2?: string
+    address3?: string
+    locality?: string
+    administrativeArea?: string
+    postalCode?: string
+    countryCode?: string
+  }
+
   export class GooglePayClient {
     googleClient: any
     processOutInstance: ProcessOut
@@ -152,7 +165,7 @@ module ProcessOut {
 
           this.processOutInstance.tokenize(
             paymentToken,
-            {},
+            this.getTokenizeData(paymentData),
             token => {
               const cardPaymentOptions = {
                 authorize_only: !this.paymentConfig.capturePayments,
@@ -323,6 +336,9 @@ module ProcessOut {
             parameters: {
               allowedAuthMethods: googlePayMethod.googlepay.allowed_auth_methods,
               allowedCardNetworks: googlePayMethod.googlepay.allowed_card_networks,
+              ...(this.paymentConfig.requireBillingAddress
+                ? { billingAddressRequired: true, billingAddressParameters: { format: "FULL" } }
+                : {}),
             },
             tokenizationSpecification: {
               type: "PAYMENT_GATEWAY",
@@ -341,6 +357,30 @@ module ProcessOut {
         merchantInfo: {
           merchantName: invoiceData.name,
           merchantId: googlePayMethod.googlepay.gateway_merchant_id,
+        },
+      }
+    }
+
+    // The API reads the card's billing address only from `contact`, not from the Google Pay token
+    private getTokenizeData(paymentData: any) {
+      const info = paymentData.paymentMethodData.info
+      const address: GooglePayBillingAddress | undefined = info && info.billingAddress
+
+      if (!this.paymentConfig.requireBillingAddress || !address) {
+        return {}
+      }
+
+      const zip = address.postalCode || ""
+
+      return {
+        contact: {
+          address1: address.address1 || "",
+          address2: [address.address2, address.address3].filter(Boolean).join(", "),
+          city: address.locality || "",
+          state: address.administrativeArea || "",
+          // The API rejects the whole card when the zip is longer than 16 characters
+          zip: zip.length <= 16 ? zip : "",
+          country_code: address.countryCode || "",
         },
       }
     }
