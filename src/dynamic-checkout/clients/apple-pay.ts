@@ -106,6 +106,16 @@ module ProcessOut {
 
       session.onmerchantvalidationerror = dispatchSessionError
 
+      // Fired when the shopper dismisses the Apple Pay sheet. The checkout stays usable,
+      // so no cancelled view is rendered
+      session.oncancel = () =>
+        DynamicCheckoutEventsUtils.dispatchPaymentCancelledEvent({
+          payment_method_name: "apple_pay",
+          payment_method_display_name: this.getApplePayPaymentMethodName(invoiceData),
+          invoice_id: this.paymentConfig.invoiceId,
+          return_url: this.paymentConfig.invoiceDetails.return_url || null,
+        })
+
       session.onpaymentauthorizedPostprocess = () => {
         DynamicCheckoutEventsUtils.dispatchPaymentSubmittedEvent({
           payment_method_name: "apple_pay",
