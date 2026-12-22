@@ -24,6 +24,10 @@ module ProcessOut {
     allowFallbackToSale?: boolean
     enforceSavePaymentMethod?: boolean
     hideSavedPaymentMethods?: boolean
+    // Asks Apple Pay and Google Pay for the shopper's billing address and saves it on the card.
+    // The PSP still gets the invoice's billing address first, so the wallet address is only
+    // used when the invoice has none
+    requireBillingAddress?: boolean
     showStatusMessage?: boolean
     payButtonText?: string
     additionalData?: DynamicCheckoutAdditionalDataByGateway
@@ -48,6 +52,7 @@ module ProcessOut {
     allowFallbackToSale: DynamicCheckoutPublicConfigType["allowFallbackToSale"] = false
     enforceSavePaymentMethod: DynamicCheckoutPublicConfigType["enforceSavePaymentMethod"] = false
     hideSavedPaymentMethods: DynamicCheckoutPublicConfigType["hideSavedPaymentMethods"] = false
+    requireBillingAddress: DynamicCheckoutPublicConfigType["requireBillingAddress"] = false
     showStatusMessage: DynamicCheckoutPublicConfigType["showStatusMessage"] = true
     payButtonText: DynamicCheckoutPublicConfigType["payButtonText"] = ""
     additionalData: DynamicCheckoutPublicConfigType["additionalData"] = {}
@@ -73,6 +78,7 @@ module ProcessOut {
         allowFallbackToSale: this.allowFallbackToSale,
         enforceSavePaymentMethod: this.enforceSavePaymentMethod,
         hideSavedPaymentMethods: this.hideSavedPaymentMethods,
+        requireBillingAddress: this.requireBillingAddress,
         showStatusMessage: this.showStatusMessage,
         additionalData: this.additionalData,
         payButtonText: this.payButtonText,
@@ -148,6 +154,7 @@ module ProcessOut {
       this.allowFallbackToSale = config.allowFallbackToSale || false
       this.enforceSavePaymentMethod = config.enforceSavePaymentMethod || false
       this.hideSavedPaymentMethods = config.hideSavedPaymentMethods || false
+      this.requireBillingAddress = config.requireBillingAddress || false
       this.payButtonText = config.payButtonText || ""
       this.additionalData = config.additionalData || {}
       this.cvcLabel = config.cvcLabel || ""

@@ -114,6 +114,15 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NzMwNzM0MDksImludm9pY2VfaWQiOiJ
                 <span>Hide Saved Payment Methods</span>
               </label>
 
+              <label class="form-field form-field-toggle">
+                <input
+                  id="require-billing-address"
+                  name="requireBillingAddress"
+                  type="checkbox"
+                />
+                <span>Require Billing Address (Apple Pay / Google Pay)</span>
+              </label>
+
               <label class="form-field form-field-full">
                 <span>Additional Data JSON</span>
                 <textarea id="additional-data" name="additionalData" rows="8">
@@ -200,6 +209,7 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NzMwNzM0MDksImludm9pY2VfaWQiOiJ
               allowFallbackToSale: formValues.allowFallbackToSale,
               enforceSavePaymentMethod: formValues.enforceSavePaymentMethod,
               hideSavedPaymentMethods: formValues.hideSavedPaymentMethods,
+              requireBillingAddress: formValues.requireBillingAddress,
               showStatusMessage: formValues.showStatusMessage,
               payButtonText: formValues.payButtonText,
               additionalData: formValues.additionalData.value,
@@ -237,6 +247,7 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NzMwNzM0MDksImludm9pY2VfaWQiOiJ
         const hideSavedPaymentMethods = document.getElementById(
           "hide-saved-payment-methods",
         ).checked
+        const requireBillingAddress = document.getElementById("require-billing-address").checked
         const showStatusMessage = document.getElementById("show-status-message").checked
         const additionalDataValue = document.getElementById("additional-data").value.trim()
 
@@ -249,6 +260,7 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NzMwNzM0MDksImludm9pY2VfaWQiOiJ
           allowFallbackToSale,
           enforceSavePaymentMethod,
           hideSavedPaymentMethods,
+          requireBillingAddress,
           showStatusMessage,
           payButtonText,
           cvcLabel,
