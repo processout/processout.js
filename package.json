@@ -14,11 +14,11 @@
     "typecheck": "tsc -p src/processout --noEmit && tsc -p src/modal --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "yarn lint && yarn typecheck && yarn test && yarn build",
+    "verify": "yarn lint && yarn format:check && yarn typecheck && yarn test && yarn build",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
-    "format": "prettier --ignore-path .gitignore --write \"**/*.+(ts|json)\"",
-    "format:check": "prettier --ignore-path .gitignore --check \"**/*.+(ts|json)\"",
+    "format": "prettier --write \"**/*.+(ts|json)\"",
+    "format:check": "prettier --check \"**/*.+(ts|json)\"",
     "dev": "concurrently \"vite\" \"yarn watch-processout\"",
     "watch-processout": "tsc-watch -p src/processout --onSuccess 'yarn append-dev-metadata'",
     "append-dev-metadata": "yarn append-debug-mode && yarn append-version && yarn append-debug-host",
@@ -46,6 +46,9 @@
     "vitest": "^3"
   },
   "lint-staged": {
-    "*.{ts,json}": "eslint --cache --fix --no-warn-ignored"
+    "*.{ts,json}": [
+      "eslint --cache --fix --no-warn-ignored",
+      "prettier --write"
+    ]
   }
 }
