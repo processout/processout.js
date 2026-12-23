@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "removeComments": true,
+    "noEmitOnError": true,
     "outFile": "../../dist/modal.js",
     "allowJs": true,
     "target": "es5",
