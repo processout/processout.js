@@ -12,10 +12,16 @@ updates:
     ignore:
       # Both change the shipped bundle: bump by hand and review the dist diff.
       - dependency-name: uglify-js
-      # TypeScript 6 deprecates outFile, target es5 and module namespaces,
-      # which this codebase is built on. Move past 5.x with the refactor.
+      # Keep in step with checkout-cdn, which builds the production bundle with
+      # a global typescript@5.7.3 (.github/actions/build/action.yaml). TS 6 also
+      # deprecates outFile, target es5 and module namespaces.
       - dependency-name: typescript
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # 8.56+ needs eslint-visitor-keys 5, which doesn't install on Node 23
+      # (.nvmrc). Lift this when both repos move to Node 24.
+      - dependency-name: typescript-eslint
+        versions: [">=8.56.0"]
+      - dependency-name: "@typescript-eslint/*"
+        versions: [">=8.56.0"]
 
   - package-ecosystem: github-actions
     directory: /
