@@ -7,10 +7,7 @@ function getBrowserRegion(navigator: FakeNavigator): string {
 
 type DialingCode = { region_code: string; value: string }
 
-function getDefaultDialingCode(
-  dialingCodes: DialingCode[],
-  navigator: FakeNavigator = {},
-): string {
+function getDefaultDialingCode(dialingCodes: DialingCode[], navigator: FakeNavigator = {}): string {
   return loadApmUtils(navigator).getDefaultDialingCode(dialingCodes)
 }
 
@@ -39,9 +36,7 @@ describe("getBrowserRegion", () => {
   })
 
   it("prefers navigator.languages[0] over navigator.language", () => {
-    expect(
-      getBrowserRegion({ languages: ["en-GB", "fr-FR"], language: "de-DE" }),
-    ).toBe("GB")
+    expect(getBrowserRegion({ languages: ["en-GB", "fr-FR"], language: "de-DE" })).toBe("GB")
   })
 
   it("falls back to userLanguage when language is empty", () => {
@@ -67,10 +62,7 @@ describe("getDefaultDialingCode", () => {
 
   it("matches region codes case-insensitively", () => {
     expect(
-      getDefaultDialingCode(
-        [{ region_code: "gb", value: "+44" }],
-        { language: "en-GB" },
-      ),
+      getDefaultDialingCode([{ region_code: "gb", value: "+44" }], { language: "en-GB" }),
     ).toBe("+44")
   })
 

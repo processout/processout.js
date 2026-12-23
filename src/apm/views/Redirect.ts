@@ -1,7 +1,7 @@
 module ProcessOut {
-  const { div } = elements;
+  const { div } = elements
   interface RedirectProps {
-    config: APIRedirectBase & Partial<PaymentContext>,
+    config: APIRedirectBase & Partial<PaymentContext>
     elements?: APIElements<FormFieldResult>
   }
 
@@ -30,7 +30,8 @@ module ProcessOut {
     `
 
     protected componentDidMount(): void {
-      const headless = ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
+      const headless =
+        ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
       if (headless && !this.headlessManualFallback) {
         this.handleRedirectClick()
       }
@@ -38,14 +39,15 @@ module ProcessOut {
 
     private showPopupBlockedFallbackOverlay() {
       // Full-screen backdrop with centered content card
-      const overlay = document.createElement('div')
-      overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;'
+      const overlay = document.createElement("div")
+      overlay.style.cssText =
+        "position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;"
       document.body.appendChild(overlay)
       this.popupBlockedOverlayEl = overlay
 
       // Inner wrapper gives APMPageImpl a bounded container to render into
-      const content = document.createElement('div')
-      content.style.cssText = 'width:100%;max-width:400px;'
+      const content = document.createElement("div")
+      content.style.cssText = "width:100%;max-width:400px;"
       overlay.appendChild(content)
 
       const overlayPage = new APMPageImpl(content)
@@ -61,9 +63,9 @@ module ProcessOut {
 
       // Auto-clean up when the payment reaches a terminal state
       const remove = () => this.removePopupBlockedFallbackOverlay()
-      ContextImpl.context.events.on('success', remove)
-      ContextImpl.context.events.on('failure', remove)
-      ContextImpl.context.events.on('payment-cancelled', remove)
+      ContextImpl.context.events.on("success", remove)
+      ContextImpl.context.events.on("failure", remove)
+      ContextImpl.context.events.on("payment-cancelled", remove)
     }
 
     private removePopupBlockedFallbackOverlay() {
@@ -75,7 +77,7 @@ module ProcessOut {
     }
 
     handleRedirectClick() {
-      ContextImpl.context.events.emit('redirect-initiated')
+      ContextImpl.context.events.emit("redirect-initiated")
       const pm = this.props.config.payment_method
       const actionOptions = pm
         ? new ActionHandlerOptions(
@@ -90,17 +92,18 @@ module ProcessOut {
       ContextImpl.context.poClient.handleAction(
         this.props.config.redirect.url,
         () => {
-            ContextImpl.context.events.emit('redirect-completed')
-            ContextImpl.context.page.load(APIImpl.getCurrentStep)
+          ContextImpl.context.events.emit("redirect-completed")
+          ContextImpl.context.page.load(APIImpl.getCurrentStep)
         },
-        (err) => {
+        err => {
           const failure = {
             message: err.message,
             code: err.code,
           }
-          const headless = ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
+          const headless =
+            ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
           if (headless) {
-            if (!this.headlessManualFallback && failure.code === 'customer.popup-blocked') {
+            if (!this.headlessManualFallback && failure.code === "customer.popup-blocked") {
               this.headlessManualFallback = true
               // popupBlockedOverlay: true (default) → mount SDK Pay button overlay on document.body,
               //                               always visible regardless of container visibility.
@@ -110,19 +113,19 @@ module ProcessOut {
               }
               // Always emit so merchants can provide their own UI if needed.
               // retry() must be called from a real user-gesture handler.
-              ContextImpl.context.events.emit('redirect-popup-blocked', {
+              ContextImpl.context.events.emit("redirect-popup-blocked", {
                 retry: this.handleRedirectClick.bind(this),
               })
               return
             }
             if (this.headlessManualFallback) {
-              ContextImpl.context.events.emit('failure', { failure })
+              ContextImpl.context.events.emit("failure", { failure })
               return
             }
             const silentFailureView = !!(redir && redir.silentFailureView)
             ContextImpl.context.page.criticalFailure(
               {
-                title: 'Could not open payment',
+                title: "Could not open payment",
                 code: failure.code,
                 message: failure.message,
               },
@@ -130,45 +133,46 @@ module ProcessOut {
             )
             return
           }
-          ContextImpl.context.events.emit('failure', { failure })
+          ContextImpl.context.events.emit("failure", { failure })
         },
         actionOptions,
       )
     }
 
     render() {
-      const headless = ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
+      const headless =
+        ContextImpl.context.redirect && ContextImpl.context.redirect.enableHeadlessMode
       if (headless && !this.headlessManualFallback) {
         const showLoader =
           !ContextImpl.context.redirect || ContextImpl.context.redirect.showHeadlessLoader !== false
         if (showLoader) {
-          return page({ className: 'redirect-headless-loading' }, Loader())
+          return page({ className: "redirect-headless-loading" }, Loader())
         }
-        return page({ className: 'redirect-headless-empty', 'aria-hidden': 'true' })
+        return page({ className: "redirect-headless-empty", "aria-hidden": "true" })
       }
 
-      const redirectLabel = `Pay ${formatCurrency(this.props.config.invoice.amount, this.props.config.invoice.currency)}`;
-      return (
-        Main({
-            config: this.props.config,
-            className: "redirect-page",
-            hideAmount: true,
-            buttons: [
-              Button({ onclick: this.handleRedirectClick.bind(this) }, redirectLabel),
-              (() => {
-                if (ContextImpl.context.confirmation.allowCancelation) {
-                  return CancelButton({ config: this.props.config });
-                } else {
-                  return null;
-                }
-              })()
-            ]
-          },
-          div({ className: 'heading-container' },
-            Header('Continue to payment'),
-            SubHeader('Click the button below to complete your payment'),
-          )
-        )
+      const redirectLabel = `Pay ${formatCurrency(this.props.config.invoice.amount, this.props.config.invoice.currency)}`
+      return Main(
+        {
+          config: this.props.config,
+          className: "redirect-page",
+          hideAmount: true,
+          buttons: [
+            Button({ onclick: this.handleRedirectClick.bind(this) }, redirectLabel),
+            (() => {
+              if (ContextImpl.context.confirmation.allowCancelation) {
+                return CancelButton({ config: this.props.config })
+              } else {
+                return null
+              }
+            })(),
+          ],
+        },
+        div(
+          { className: "heading-container" },
+          Header("Continue to payment"),
+          SubHeader("Click the button below to complete your payment"),
+        ),
       )
     }
   }

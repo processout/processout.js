@@ -37,7 +37,9 @@ const theme = { message: { color: "black" }, actionImage: { margin: "8px" } }
 
 describe("NativeApmCustomerInstructions.getMessage", () => {
   it("returns the customer action message", () => {
-    expect(load().getMessage({ customer_action_message: "Scan the QR code" })).toBe("Scan the QR code")
+    expect(load().getMessage({ customer_action_message: "Scan the QR code" })).toBe(
+      "Scan the QR code",
+    )
   })
 
   it("returns an empty string when there is no message", () => {
@@ -72,18 +74,20 @@ describe("NativeApmCustomerInstructions.getBarcode", () => {
   it("returns undefined when there is no barcode value", () => {
     expect(load().getBarcode(undefined)).toBeUndefined()
     expect(load().getBarcode({ customer_action_message: "text" })).toBeUndefined()
-    expect(load().getBarcode({ customer_action_barcode: { type: "qr", value: "" } })).toBeUndefined()
+    expect(
+      load().getBarcode({ customer_action_barcode: { type: "qr", value: "" } }),
+    ).toBeUndefined()
   })
 })
 
 describe("NativeApmCustomerInstructions.createMessageElement", () => {
   it("renders markdown when the library is loaded", () => {
-    const markdown = { makeHtml: vi.fn(() => "<a href=\"https://example.com\">Pay</a>") }
+    const markdown = { makeHtml: vi.fn(() => '<a href="https://example.com">Pay</a>') }
 
     const element = load().createMessageElement(markdown, theme, "[Pay](https://example.com)")
 
     expect(markdown.makeHtml).toHaveBeenCalledWith("[Pay](https://example.com)")
-    expect(element.innerHTML).toBe("<a href=\"https://example.com\">Pay</a>")
+    expect(element.innerHTML).toBe('<a href="https://example.com">Pay</a>')
     expect(element.attributes.class).toBe("native-apm-message")
     expect(element.style.color).toBe("black")
   })
@@ -100,9 +104,16 @@ describe("NativeApmCustomerInstructions.createQrCodeElement", () => {
   it("draws the QR code from the decoded barcode value", () => {
     const QRCode = vi.fn()
 
-    const element = load(QRCode).createQrCodeElement(theme, { type: "qr", value: btoa("https://pay.example") })
+    const element = load(QRCode).createQrCodeElement(theme, {
+      type: "qr",
+      value: btoa("https://pay.example"),
+    })
 
-    expect(QRCode).toHaveBeenCalledWith(element, { text: "https://pay.example", width: 128, height: 128 })
+    expect(QRCode).toHaveBeenCalledWith(element, {
+      text: "https://pay.example",
+      width: 128,
+      height: 128,
+    })
     expect(element.style.margin).toBe("8px")
   })
 

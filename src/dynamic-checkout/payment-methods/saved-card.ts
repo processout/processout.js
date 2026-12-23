@@ -141,8 +141,7 @@ module ProcessOut {
           !this.paymentConfig.invoiceDetails.return_url
         ) {
           this.resetContainerHtml().appendChild(
-            new DynamicCheckoutPaymentInfoView(this.processOutInstance, this.paymentConfig)
-              .element,
+            new DynamicCheckoutPaymentInfoView(this.processOutInstance, this.paymentConfig).element,
           )
         }
 

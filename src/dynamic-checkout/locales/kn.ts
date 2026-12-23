@@ -21,8 +21,7 @@ module ProcessOut {
     "other-payment-methods-header": "ಇತರ ಪಾವತಿ ವಿಧಾನಗಳು",
     "select-payment-method-label": "ಪಾವತಿ ವಿಧಾನವನ್ನು ಆಯ್ಕೆಮಾಡಿ",
     "payment-success-message": "ಈ ಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ.",
-    "payment-info-message":
-      "ನಿಮ್ಮ ಪಾವತಿಯನ್ನು ನಾವು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸುತ್ತಿದ್ದೇವೆ. ಈಗ ನೀವು ಈ ವಿಂಡೋವನ್ನು ಮುಚ್ಚಬಹುದು.",
+    "payment-info-message": "ನಿಮ್ಮ ಪಾವತಿಯನ್ನು ನಾವು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸುತ್ತಿದ್ದೇವೆ. ಈಗ ನೀವು ಈ ವಿಂಡೋವನ್ನು ಮುಚ್ಚಬಹುದು.",
     "payment-pending-message": "ನಿಮ್ಮ ಪಾವತಿ ಬಾಕಿ ಇದೆ.",
     "payment-awaiting-confirmation-message":
       "ಇನ್ನೊಂದು ಟ್ಯಾಬ್‌ನಲ್ಲಿ ಪಾವತಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ. ಈ ಪುಟವು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ನವೀಕರಿಸಲ್ಪಡುತ್ತದೆ.",
@@ -43,8 +42,7 @@ module ProcessOut {
     "payments-manager-header": "ಉಳಿಸಿದ ಪಾವತಿ ವಿಧಾನಗಳನ್ನು ನಿರ್ವಹಿಸಿ",
     "payments-manager-close-button": "ಮುಚ್ಚಿ",
     "no-saved-payment-methods-header": "ಉಳಿಸಿದ ಪಾವತಿ ವಿಧಾನಗಳಿಲ್ಲ",
-    "no-saved-payment-methods-message":
-      "ಮುಂದಿನ ಬಾರಿ ನೀವು ಪಾವತಿ ವಿಧಾನವನ್ನು ಉಳಿಸಿದಾಗ, ಅದು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತದೆ.",
+    "no-saved-payment-methods-message": "ಮುಂದಿನ ಬಾರಿ ನೀವು ಪಾವತಿ ವಿಧಾನವನ್ನು ಉಳಿಸಿದಾಗ, ಅದು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತದೆ.",
     "card-number-label": "ಕಾರ್ಡ್ ಸಂಖ್ಯೆ",
     "expiry-date-label": "ಅವಧಿ ಮುಕ್ತಾಯ ದಿನಾಂಕ",
     "cvc-label": "ಭದ್ರತಾ ಕೋಡ್",

@@ -13,82 +13,82 @@ module ProcessOut {
      * ProcessOut instance of the current context
      * @type {ProcessOut}
      */
-    protected instance: ProcessOut;
+    protected instance: ProcessOut
 
     /**
      * Apple Pay payment request
      * @type {ApplePayPaymentRequest}
      */
-    protected request: ApplePayPaymentRequest;
+    protected request: ApplePayPaymentRequest
 
     /**
      * Apple Pay session
      * @type {ApplePaySession}
      */
-    protected session: ApplePaySession;
+    protected session: ApplePaySession
 
     /**
      * Additional data sent along when creating the ProcessOut card. Can
      * contain things like metadata or cardholder names
      * @type {any}
      */
-    protected data: any;
+    protected data: any
 
     /**
      * onSuccess is the handler called when a successful
      * Apple Pay authorization was done
      * @type {(e: any, card: Card) => void}
      */
-    protected onsuccess: (e: any, card: Card) => void;
+    protected onsuccess: (e: any, card: Card) => void
 
     /**
      * onError is the handler called (when set) when an error occurs
      * during the Apple Pay flow
      * @type {(e: any) => void}
      */
-    protected onerror: (err: Exception) => void;
+    protected onerror: (err: Exception) => void
 
     /**
      * onCancel can be set to handle the event when the user cancels the
      * payment on the Apple Pay payment sheet
      * @type {(event: any) => void}
      */
-    public oncancel: (event: any) => void;
+    public oncancel: (event: any) => void
 
     /**
      * onPaymentMethodSelected handles events when the user selects a new
      * payment method on the Apple Pay payment sheet
      * @type {(event: any) => void}
      */
-    public onpaymentmethodselected: (event: any) => void;
+    public onpaymentmethodselected: (event: any) => void
 
     /**
      * onShippingContactSelected handles events when the user selects
      * a new shipping contact on the Apple Pay payment sheet
      * @type {(event: any) => void}
      */
-    public onshippingcontactselected: (event: any) => void;
+    public onshippingcontactselected: (event: any) => void
 
     /**
      * onShippingMethodSelected handles events when the user selects
      * a new shipping method on the Apple Pay payment sheet
      * @type {(event: any) => void}
      */
-    public onshippingmethodselected: (event: any) => void;
+    public onshippingmethodselected: (event: any) => void
 
     /**
      * onpaymentauthorizedPostprocess is the handler for onpaymentauthorized event (called when the Apple Pay payment is authorized).
      * It is called when the default onpaymentauthorized handler returns.
      * @type {(event: any) => void}
      */
-    public onpaymentauthorizedPostprocess: (event: any) => void;
+    public onpaymentauthorizedPostprocess: (event: any) => void
 
     /**
      * onmerchantvalidated can be set to handle the event when the merchant
      * was validated and the Apple Pay session is ready to be used
      * @type {() => void}
      */
-    public onmerchantvalidated: () => void;
+    public onmerchantvalidated: () => void
 
     /**
      * onmerchantvalidationerror can be set to handle the event when the
@@ -96,7 +96,7 @@ module ProcessOut {
      * right before) the error handler given to tokenize
      * @type {(err: Exception) => void}
      */
-    public onmerchantvalidationerror: (err: Exception) => void;
+    public onmerchantvalidationerror: (err: Exception) => void
 
     /**
      * ApplePay constructor
@@ -104,26 +104,23 @@ module ProcessOut {
      * @param {ApplePayPaymentRequest} req
      */
     constructor(instance: ProcessOut, req: ApplePayPaymentRequest) {
-      this.instance = instance;
+      this.instance = instance
 
       // We want to set sensible defaults on the Apple Pay request if
       // it wasn't previously set by the merchant
       if (!req.merchantCapabilities || !req.merchantCapabilities.length)
-        req.merchantCapabilities = ["supports3DS"];
+        req.merchantCapabilities = ["supports3DS"]
       if (!req.supportedNetworks || !req.supportedNetworks.length)
-        req.supportedNetworks = ["amex", "discover", "masterCard", "visa"];
-      this.request = req;
+        req.supportedNetworks = ["amex", "discover", "masterCard", "visa"]
+      this.request = req
 
       // Let's now create the session so we can wrap it in our
       // Apple Pay class
 
-      this.session = new ApplePaySession(
-        req.applePaySessionVersion || 1,
-        this.request
-      );
+      this.session = new ApplePaySession(req.applePaySessionVersion || 1, this.request)
 
       // Hook the session events we need
-      var t = this;
+      var t = this
       this.session.onvalidatemerchant = function (event: any): void {
         t.instance.apiRequest(
           "post",
@@ -136,73 +133,60 @@ module ProcessOut {
           },
           function (data: any, req: XMLHttpRequest, e: Event): void {
             if (!data.success) {
-              t.handleMerchantValidationError(
-                new Exception(data.error_code, data.message)
-              );
+              t.handleMerchantValidationError(new Exception(data.error_code, data.message))
 
-              return;
+              return
             }
 
-            t.session.completeMerchantValidation(data.session_payload);
+            t.session.completeMerchantValidation(data.session_payload)
 
             if (t.onmerchantvalidated) {
-              t.onmerchantvalidated();
+              t.onmerchantvalidated()
             }
           },
-          function (
-            req: XMLHttpRequest,
-            e: Event,
-            errorCode: ApiRequestError
-          ): void {
-            t.handleMerchantValidationError(new Exception(errorCode));
-          }
-        );
-      };
+          function (req: XMLHttpRequest, e: Event, errorCode: ApiRequestError): void {
+            t.handleMerchantValidationError(new Exception(errorCode))
+          },
+        )
+      }
 
       // Default onpaymentauthorized handler
       this.session.onpaymentauthorized = function (event: any): void {
-        var req = t.data;
-        if (!req) req = {};
-        req.applepay_response = event.payment;
-        req.token_type = "applepay";
-        req.applepay_mid = t.request.merchantApplePayCertificateId;
+        var req = t.data
+        if (!req) req = {}
+        req.applepay_response = event.payment
+        req.token_type = "applepay"
+        req.applepay_mid = t.request.merchantApplePayCertificateId
         t.instance.apiRequest(
           "post",
           t.instance.endpoint("api", "/cards"),
           req,
           function (data: any, req: XMLHttpRequest, e: Event): void {
             if (!data.success) {
-              t.onerror(new Exception(data.error_code, data.message));
-              t.session.abort();
+              t.onerror(new Exception(data.error_code, data.message))
+              t.session.abort()
             } else {
               // first data.card was meant originally to be token (not whole card), leaving it here for backwards compatibility
               // second data.card is to keep api cohesive
-              t.onsuccess(data.card, data.card);
+              t.onsuccess(data.card, data.card)
             }
           },
-          function (
-            req: XMLHttpRequest,
-            e: Event,
-            errorCode: ApiRequestError
-          ): void {
-            t.onerror(new Exception(errorCode));
-            t.session.abort();
-          }
-        );
+          function (req: XMLHttpRequest, e: Event, errorCode: ApiRequestError): void {
+            t.onerror(new Exception(errorCode))
+            t.session.abort()
+          },
+        )
 
         // Replay the onpaymentauthorized event for the postprocess handler
-        t.onpaymentauthorizedPostprocess(event);
-      };
+        t.onpaymentauthorizedPostprocess(event)
+      }
 
       // Register onpaymentauthorized postprocess handler for the user (fired when the default onpaymentauthorized handler returns)
-      this.onpaymentauthorizedPostprocess =
-        this.onPaymentAuthorizedPostprocessHandler.bind(this);
+      this.onpaymentauthorizedPostprocess = this.onPaymentAuthorizedPostprocessHandler.bind(this)
       // As well as the other ones
-      this.session.oncancel = this.onCancelHandler.bind(this);
-      this.session.onshippingcontactselected =
-        this.onShippingContactSelectedHandler.bind(this);
-      this.session.onshippingmethodselected =
-        this.onShippingMethodSelectedHandler.bind(this);
+      this.session.oncancel = this.onCancelHandler.bind(this)
+      this.session.onshippingcontactselected = this.onShippingContactSelectedHandler.bind(this)
+      this.session.onshippingmethodselected = this.onShippingMethodSelectedHandler.bind(this)
     }
 
     /**
@@ -215,11 +199,11 @@ module ProcessOut {
     protected handleMerchantValidationError(err: Exception): void {
       try {
         if (this.onmerchantvalidationerror) {
-          this.onmerchantvalidationerror(err);
+          this.onmerchantvalidationerror(err)
         }
       } finally {
-        this.onerror(err);
-        this.session.abort();
+        this.onerror(err)
+        this.session.abort()
       }
     }
 
@@ -231,13 +215,13 @@ module ProcessOut {
      */
     protected setHandlers(
       onsuccess: (e: any, card: Card) => void,
-      onerror?: (err: Exception) => void
+      onerror?: (err: Exception) => void,
     ): void {
-      if (!onsuccess) throw new Exception("applepay.no-success-handler");
-      this.onsuccess = onsuccess;
+      if (!onsuccess) throw new Exception("applepay.no-success-handler")
+      this.onsuccess = onsuccess
       this.onerror = function (err: Exception): void {
-        if (onerror) onerror(err);
-      };
+        if (onerror) onerror(err)
+      }
     }
 
     /**
@@ -250,17 +234,16 @@ module ProcessOut {
     public tokenize(
       data: any,
       onsuccess: (e: any, card: Card) => void,
-      onerror?: (err: Exception) => void
+      onerror?: (err: Exception) => void,
     ): void {
-      this.setHandlers(onsuccess, onerror);
-      this.data = data;
+      this.setHandlers(onsuccess, onerror)
+      this.data = data
       // Bound here, only when set: once the session has this handler, Apple
       // waits for completePaymentMethodSelection on every card change, which
       // would stall the sheet for integrations that never call it (e.g. DC).
       if (this.onpaymentmethodselected)
-        this.session.onpaymentmethodselected =
-          this.onPaymentMethodSelectedHandler.bind(this);
-      this.session.begin();
+        this.session.onpaymentmethodselected = this.onPaymentMethodSelectedHandler.bind(this)
+      this.session.begin()
     }
 
     /**
@@ -268,7 +251,7 @@ module ProcessOut {
      * @return {void}
      */
     public abort(): void {
-      this.session.abort();
+      this.session.abort()
     }
 
     /**
@@ -279,7 +262,7 @@ module ProcessOut {
      * @return {void}
      */
     public completePayment(status: ApplePayStatusCodes): void {
-      this.session.completePayment(status);
+      this.session.completePayment(status)
     }
 
     /**
@@ -289,11 +272,8 @@ module ProcessOut {
      * @param newLineItems
      * @return {void}
      */
-    public completePaymentMethodSelection(
-      newTotal: any,
-      newLineItems: any
-    ): void {
-      this.session.completePaymentMethodSelection(newTotal, newLineItems);
+    public completePaymentMethodSelection(newTotal: any, newLineItems: any): void {
+      this.session.completePaymentMethodSelection(newTotal, newLineItems)
     }
 
     /**
@@ -309,14 +289,14 @@ module ProcessOut {
       status: ApplePayStatusCodes,
       newShippingMethods: any,
       newTotal: any,
-      newLineItems: any
+      newLineItems: any,
     ): void {
       this.session.completeShippingContactSelection(
         status,
         newShippingMethods,
         newTotal,
-        newLineItems
-      );
+        newLineItems,
+      )
     }
 
     /**
@@ -330,13 +310,9 @@ module ProcessOut {
     public completeShippingMethodSelection(
       status: ApplePayStatusCodes,
       newTotal: any,
-      newLineItems: any
+      newLineItems: any,
     ): void {
-      this.session.completeShippingMethodSelection(
-        status,
-        newTotal,
-        newLineItems
-      );
+      this.session.completeShippingMethodSelection(status, newTotal, newLineItems)
     }
 
     /**
@@ -344,7 +320,7 @@ module ProcessOut {
      * @return {ApplePaySession}
      */
     public getSession(): ApplePaySession {
-      return this.session;
+      return this.session
     }
 
     /**
@@ -353,7 +329,7 @@ module ProcessOut {
      * @return {void}
      */
     protected onCancelHandler(event: any): void {
-      if (this.oncancel) this.oncancel(event);
+      if (this.oncancel) this.oncancel(event)
     }
 
     /**
@@ -363,7 +339,7 @@ module ProcessOut {
      * @return {void}
      */
     protected onPaymentMethodSelectedHandler(event: any): void {
-      if (this.onpaymentmethodselected) this.onpaymentmethodselected(event);
+      if (this.onpaymentmethodselected) this.onpaymentmethodselected(event)
     }
 
     /**
@@ -373,7 +349,7 @@ module ProcessOut {
      * @return {void}
      */
     protected onShippingContactSelectedHandler(event: any): void {
-      if (this.onshippingcontactselected) this.onshippingcontactselected(event);
+      if (this.onshippingcontactselected) this.onshippingcontactselected(event)
     }
 
     /**
@@ -383,7 +359,7 @@ module ProcessOut {
      * @return {void}
      */
     protected onShippingMethodSelectedHandler(event: any): void {
-      if (this.onshippingmethodselected) this.onshippingmethodselected(event);
+      if (this.onshippingmethodselected) this.onshippingmethodselected(event)
     }
 
     /**
@@ -393,8 +369,7 @@ module ProcessOut {
      * @return {void}
      */
     protected onPaymentAuthorizedPostprocessHandler(event: any): void {
-      if (this.onpaymentauthorizedPostprocess)
-        this.onpaymentauthorizedPostprocess(event);
+      if (this.onpaymentauthorizedPostprocess) this.onpaymentauthorizedPostprocess(event)
     }
   }
 }

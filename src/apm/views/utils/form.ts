@@ -6,58 +6,79 @@ module ProcessOut {
   export interface FormState {
     touched: Record<string, boolean>
     values: Record<string, string | number | boolean | PhoneState>
-    validation: Record<string, { required?: boolean, email?: boolean, minLength?: number, maxLength?: number }>
+    validation: Record<
+      string,
+      { required?: boolean; email?: boolean; minLength?: number; maxLength?: number }
+    >
     errors: Record<string, string>
   }
 
-  export type FormFieldUpdate = (key: string, value: string | number | boolean | PhoneState, isInitial?: boolean) => void
+  export type FormFieldUpdate = (
+    key: string,
+    value: string | number | boolean | PhoneState,
+    isInitial?: boolean,
+  ) => void
   export type FormFieldBlur = (key: string, value: string | number | boolean | PhoneState) => void
 
   const { div, label, form } = elements
   const emailRegex = /^[\w\-\.+]+@([\w-]+\.)+[\w-]{2,4}$/
 
-  function validateField(state: NextStepState, key: string, value: string | number | boolean | PhoneState): string | undefined {
+  function validateField(
+    state: NextStepState,
+    key: string,
+    value: string | number | boolean | PhoneState,
+  ): string | undefined {
     const validation = state.form.validation[key]
-
 
     if (!validation) {
       return
     }
 
-    let actualValue;
-    if (isPlainObject(value) && 'value' in value) {
-      actualValue = value.value;
+    let actualValue
+    if (isPlainObject(value) && "value" in value) {
+      actualValue = value.value
     } else {
-      actualValue = value;
+      actualValue = value
     }
 
     switch (true) {
       case validation.required &&
-        (typeof value === "undefined" || (typeof actualValue === "string" && actualValue.length === 0)): {
+        (typeof value === "undefined" ||
+          (typeof actualValue === "string" && actualValue.length === 0)): {
         return "Missing required value"
       }
-      case validation.email && typeof actualValue === "string" && (!actualValue || !actualValue.match(emailRegex)): {
+      case validation.email &&
+        typeof actualValue === "string" &&
+        (!actualValue || !actualValue.match(emailRegex)): {
         return "Missing valid email address"
       }
-      case validation.minLength && validation.maxLength && validation.minLength === validation.maxLength && (!actualValue || typeof actualValue === "string" && actualValue.length < validation.minLength): {
+      case validation.minLength &&
+        validation.maxLength &&
+        validation.minLength === validation.maxLength &&
+        (!actualValue ||
+          (typeof actualValue === "string" && actualValue.length < validation.minLength)): {
         return `Must be exactly ${validation.minLength} characters`
       }
-      case validation.minLength && typeof actualValue === "string" && (!actualValue || actualValue.length < validation.minLength): {
+      case validation.minLength &&
+        typeof actualValue === "string" &&
+        (!actualValue || actualValue.length < validation.minLength): {
         return `Must be at least ${validation.minLength} characters`
       }
-      case validation.maxLength && typeof actualValue === "string" && actualValue.length > validation.maxLength: {
+      case validation.maxLength &&
+        typeof actualValue === "string" &&
+        actualValue.length > validation.maxLength: {
         return `Must be no more than ${validation.maxLength} characters`
       }
     }
   }
 
   function updateField(setState: SetState<NextStepState>): FormFieldUpdate {
-    return function(key, value, isInitial = false) {
-      setState((prevState) => {
+    return function (key, value, isInitial = false) {
+      setState(prevState => {
         // Check if the value has actually changed to prevent unnecessary re-renders
-        const currentValue = prevState.form.values[key];
+        const currentValue = prevState.form.values[key]
         if (!isInitial && currentValue === value) {
-          return prevState; // No change, return the same state to prevent re-render
+          return prevState // No change, return the same state to prevent re-render
         }
 
         let errors = { ...prevState.form.errors }
@@ -67,7 +88,7 @@ module ProcessOut {
           errors[key] = validateField(prevState, key, value)
         }
         if (!isInitial) {
-        ContextImpl.context.events.emit('field-change', { parameter: { key, value } })
+          ContextImpl.context.events.emit("field-change", { parameter: { key, value } })
         }
 
         return {
@@ -79,19 +100,19 @@ module ProcessOut {
               [key]: value,
             },
             errors,
-          }
+          },
         }
       })
     }
   }
 
   function onBlur(setState: SetState<NextStepState>) {
-    return function(key: string, value: string | number | boolean | PhoneState) {
-      setState((prevState) => {
-        const errors = { ...prevState.form.errors };
-        const touched = { ...prevState.form.touched };
+    return function (key: string, value: string | number | boolean | PhoneState) {
+      setState(prevState => {
+        const errors = { ...prevState.form.errors }
+        const touched = { ...prevState.form.touched }
 
-        delete errors[key];
+        delete errors[key]
         errors[key] = validateField(prevState, key, value)
 
         if (errors[key]) {
@@ -116,22 +137,22 @@ module ProcessOut {
       touched[key] = true
       const error = validateField(state, key, state.form.values[key])
       if (error) {
-        acc[key] = error;
+        acc[key] = error
       }
 
       return acc
-    }, {});
+    }, {})
 
     const successful = isEmpty(errors)
 
-    setState((prevState) => {
+    setState(prevState => {
       return {
         ...prevState,
         form: {
           ...prevState.form,
           touched,
-          errors
-        }
+          errors,
+        },
       }
     })
 
@@ -142,9 +163,9 @@ module ProcessOut {
       requestAnimationFrame(() => {
         // Add a small delay to ensure DOM is fully updated
         setTimeout(() => {
-          scrollTo('.field.errored', 20);
-        }, 10);
-      });
+          scrollTo(".field.errored", 20)
+        }, 10)
+      })
     }
 
     return successful
@@ -154,20 +175,20 @@ module ProcessOut {
   const renderFormField = (
     field: FormFieldResult,
     state: NextStepState,
-    setState: SetState<NextStepState>
+    setState: SetState<NextStepState>,
   ): VNode => {
     const error = state.form.errors[field.key]
     const value = state.form.values[field.key]
-    let input: VNode;
-    let labelHtmlFor = field.key;
+    let input: VNode
+    let labelHtmlFor = field.key
 
     switch (field.type) {
       case "otp": {
-        let otpType;
+        let otpType
         if (field.subtype === "digits") {
-          otpType = "numeric";
+          otpType = "numeric"
         } else {
-          otpType = "text";
+          otpType = "text"
         }
 
         input = OTP({
@@ -180,10 +201,10 @@ module ProcessOut {
           value: value as string,
           onComplete: updateField(setState),
         })
-        break;
+        break
       }
-      case 'phone': {
-        labelHtmlFor = `${field.key}.value`;
+      case "phone": {
+        labelHtmlFor = `${field.key}.value`
         input = Phone({
           name: field.key,
           label: field.label,
@@ -193,23 +214,28 @@ module ProcessOut {
           errored: !!error,
           disabled: state.loading,
           number: value as PhoneState,
-        });
-        break;
+        })
+        break
       }
       case "single-select": {
         input = Select({
           name: field.key,
           label: field.label,
-          value: value as string || field.available_values.find(item => item.preselected) && field.available_values.find(item => item.preselected).value || field.available_values[0] && field.available_values[0].value || '',
+          value:
+            (value as string) ||
+            (field.available_values.find(item => item.preselected) &&
+              field.available_values.find(item => item.preselected).value) ||
+            (field.available_values[0] && field.available_values[0].value) ||
+            "",
           options: field.available_values,
           errored: !!error,
           disabled: state.loading,
           onchange: updateField(setState),
           onblur: onBlur(setState),
         })
-        break;
+        break
       }
-      case 'boolean': {
+      case "boolean": {
         input = Checkbox({
           name: field.key,
           label: field.label,
@@ -217,12 +243,12 @@ module ProcessOut {
           onchange: updateField(setState),
           onblur: onBlur(setState),
         })
-        break;
+        break
       }
-      case 'digits': {
+      case "digits": {
         input = Input({
-          type: 'text',
-          inputmode: 'numeric',
+          type: "text",
+          inputmode: "numeric",
           label: field.label,
           name: field.key,
           errored: !!error,
@@ -231,7 +257,7 @@ module ProcessOut {
           oninput: updateField(setState),
           onblur: onBlur(setState),
         })
-        break;
+        break
       }
       default: {
         input = Input({
@@ -247,7 +273,7 @@ module ProcessOut {
       }
     }
 
-    let errorLabel = null;
+    let errorLabel = null
 
     if (error) {
       errorLabel = label({ htmlFor: labelHtmlFor, className: "error" }, error)
@@ -257,11 +283,13 @@ module ProcessOut {
   }
 
   // Grouping function for form fields
-  const getFormFieldGroupInfo = (field: FormFieldResult): { type: string, className?: string } | null => {
-    if (field.type === 'boolean') {
+  const getFormFieldGroupInfo = (
+    field: FormFieldResult,
+  ): { type: string; className?: string } | null => {
+    if (field.type === "boolean") {
       return {
-        type: 'boolean',
-        className: 'group-boolean'
+        type: "boolean",
+        className: "group-boolean",
       }
     }
 
@@ -269,20 +297,33 @@ module ProcessOut {
     return null
   }
 
-export function Form(props: FormData<FormFieldResult>, state: NextStepState, setState: SetState<NextStepState>, onSubmit: () => void) {
+  export function Form(
+    props: FormData<FormFieldResult>,
+    state: NextStepState,
+    setState: SetState<NextStepState>,
+    onSubmit: () => void,
+  ) {
     const fields = createGroupedElements(
       props.parameters.parameter_definitions,
       getFormFieldGroupInfo,
-      (field) => renderFormField(field, state, setState)
+      field => renderFormField(field, state, setState),
     )
 
-    return form({
-      className: "form",
-      onsubmit: (e) => {
-        e.preventDefault()
-        ContextImpl.context.events.emit('submit', { parameters: Object.keys(state.form.values).map(key => ({ key, value: state.form.values[key] })) })
-        onSubmit()
-      }
-    }, ...fields)
+    return form(
+      {
+        className: "form",
+        onsubmit: e => {
+          e.preventDefault()
+          ContextImpl.context.events.emit("submit", {
+            parameters: Object.keys(state.form.values).map(key => ({
+              key,
+              value: state.form.values[key],
+            })),
+          })
+          onSubmit()
+        },
+      },
+      ...fields,
+    )
   }
 }

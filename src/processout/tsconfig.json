@@ -1,10 +1,11 @@
 {
   "compilerOptions": {
     "removeComments": true,
+    "noEmitOnError": true,
     "allowJs": true,
     "outFile": "../../dist/processout.js",
     "target": "es5",
-    "lib": ["dom", "es2016"],
+    "lib": ["dom", "es2015"],
     "skipLibCheck": true
   },
   "include": [
@@ -14,7 +15,7 @@
     "../polyfills/object.assign.polyfill.min.js",
     "../polyfills/remove.polyfill.js",
     "../apm/**/*.ts",
-    "*.ts",
+    "*.ts"
   ],
   "exclude": ["../../node_modules"]
 }

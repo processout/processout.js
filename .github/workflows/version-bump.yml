@@ -2,11 +2,10 @@ name: Check version bumped
 
 on:
   pull_request:
-    paths-ignore:
-      - '.github/**'
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   check-version-bumped:

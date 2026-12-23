@@ -21,8 +21,7 @@ module ProcessOut {
     "other-payment-methods-header": "ఇతర చెల్లింపు పద్ధతులు",
     "select-payment-method-label": "చెల్లింపు పద్ధతిని ఎంచుకోండి",
     "payment-success-message": "ఈ చెల్లింపు పూర్తయింది.",
-    "payment-info-message":
-      "మేము మీ చెల్లింపును ప్రాసెస్ చేస్తున్నాము. మీరు ఇప్పుడు ఈ విండోను మూసివేయవచ్చు.",
+    "payment-info-message": "మేము మీ చెల్లింపును ప్రాసెస్ చేస్తున్నాము. మీరు ఇప్పుడు ఈ విండోను మూసివేయవచ్చు.",
     "payment-pending-message": "మీ చెల్లింపు పెండింగ్‌లో ఉంది.",
     "payment-awaiting-confirmation-message":
       "మరో ట్యాబ్‌లో చెల్లింపును పూర్తి చేయండి. ఈ పేజీ స్వయంచాలకంగా అప్‌డేట్ అవుతుంది.",
@@ -30,8 +29,7 @@ module ProcessOut {
     "payment-error-generic-message": "మేము మీ చెల్లింపును ప్రాసెస్ చేయలేకపోయాము.",
     "verification-success-message": "ఈ ధృవీకరణ పూర్తయింది.",
     "verification-cancelled-message": "ధృవీకరణ రద్దు చేయబడింది.",
-    "verification-info-message":
-      "మేము మీ ధృవీకరణను ప్రాసెస్ చేస్తున్నాము. మీరు ఇప్పుడు ఈ విండోను మూసివేయవచ్చు.",
+    "verification-info-message": "మేము మీ ధృవీకరణను ప్రాసెస్ చేస్తున్నాము. మీరు ఇప్పుడు ఈ విండోను మూసివేయవచ్చు.",
     "verification-pending-message": "మీ ధృవీకరణ పెండింగ్‌లో ఉంది.",
     "verification-error-generic-message": "మేము మీ కార్డ్‌ను ధృవీకరించలేకపోయాము.",
     "processing-verification-label": "ధృవీకరణ ప్రాసెస్ అవుతోంది",
@@ -43,8 +41,7 @@ module ProcessOut {
     "payments-manager-header": "సేవ్ చేసిన చెల్లింపు పద్ధతులను నిర్వహించండి",
     "payments-manager-close-button": "మూసివేయండి",
     "no-saved-payment-methods-header": "సేవ్ చేసిన చెల్లింపు పద్ధతులు లేవు",
-    "no-saved-payment-methods-message":
-      "మీరు తదుపరిసారి చెల్లింపు పద్ధతిని సేవ్ చేసినప్పుడు, అది ఇక్కడ కనిపిస్తుంది.",
+    "no-saved-payment-methods-message": "మీరు తదుపరిసారి చెల్లింపు పద్ధతిని సేవ్ చేసినప్పుడు, అది ఇక్కడ కనిపిస్తుంది.",
     "card-number-label": "కార్డ్ నంబర్",
     "expiry-date-label": "గడువు తేదీ",
     "cvc-label": "భద్రతా కోడ్",

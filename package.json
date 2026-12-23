@@ -1,19 +1,24 @@
 {
   "name": "processout.js",
-  "version": "1.9.26",
+  "version": "1.9.27",
   "description": "ProcessOut.js is a JavaScript library for ProcessOut's payment processing API.",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "yarn@1.22.22",
   "scripts": {
     "build:processout": "tsc -p src/processout && uglifyjs --compress --keep-fnames --ie8 dist/processout.js -o dist/processout.js",
     "build:modal": "tsc -p src/modal && uglifyjs --compress --keep-fnames --ie8 dist/modal.js -o dist/modal.js",
-    "build:test": "yarn build:processout & yarn build:modal && yarn append-debug-mode && yarn append-version",
-    "build": "yarn build:processout & yarn build:modal && yarn append-version",
+    "build:test": "yarn build:processout && yarn build:modal && yarn append-debug-mode && yarn append-version",
+    "build": "yarn build:processout && yarn build:modal && yarn append-version",
+    "typecheck": "tsc -p src/processout --noEmit && tsc -p src/modal --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "yarn lint & yarn build && yarn test",
+    "verify": "yarn lint && yarn format:check && yarn typecheck && yarn test && yarn build",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
-    "format": "prettier --ignore-path .gitignore --write \"**/*.+(ts|json)\"",
-    "format:check": "prettier --ignore-path .gitignore --check \"**/*.+(ts|json)\"",
+    "format": "prettier --write \"**/*.+(ts|json)\"",
+    "format:check": "prettier --check \"**/*.+(ts|json)\"",
     "dev": "concurrently \"vite\" \"yarn watch-processout\"",
     "watch-processout": "tsc-watch -p src/processout --onSuccess 'yarn append-dev-metadata'",
     "append-dev-metadata": "yarn append-debug-mode && yarn append-version && yarn append-debug-host",
@@ -24,8 +29,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
-    "@typescript-eslint/eslint-plugin": "^8.23.0",
-    "@typescript-eslint/parser": "^8.23.0",
+    "@typescript-eslint/eslint-plugin": "~8.55.0",
+    "@typescript-eslint/parser": "~8.55.0",
     "concurrently": "^9.1.2",
     "eslint": "^9.19.0",
     "eslint-config-prettier": "^10.0.1",
@@ -34,13 +39,16 @@
     "lint-staged": "^15.4.3",
     "prettier": "^3.4.2",
     "tsc-watch": "^6.2.1",
-    "typescript": "^5.7.3",
-    "typescript-eslint": "^8.23.0",
+    "typescript": "~5.7.3",
+    "typescript-eslint": "~8.55.0",
     "uglify-js": "3.8.0",
     "vite": "^6.1.0",
     "vitest": "^3"
   },
   "lint-staged": {
-    "*.{ts,json}": "eslint --cache --fix --no-warn-ignored"
+    "*.{ts,json}": [
+      "eslint --cache --fix --no-warn-ignored",
+      "prettier --write"
+    ]
   }
 }

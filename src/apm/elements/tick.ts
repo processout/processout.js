@@ -1,7 +1,5 @@
 module ProcessOut {
-    const { div } = elements;
+  const { div } = elements
 
-    export const Tick = () => (
-        div({ className: "tick" })
-    )
+  export const Tick = () => div({ className: "tick" })
 }

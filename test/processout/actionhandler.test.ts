@@ -9,7 +9,7 @@ function createdIframes(actionType?: string, override?: { width: number; height:
   const { namespace, createdElements } = loadActionHandler()
   const { ActionHandler, ActionHandlerOptions } = namespace
   new ActionHandler(fakeInstance, new ActionHandlerOptions(actionType, undefined, override))
-  return createdElements.filter((el) => el.tagName === "iframe")
+  return createdElements.filter(el => el.tagName === "iframe")
 }
 
 describe("ActionHandler iframe permissions", () => {

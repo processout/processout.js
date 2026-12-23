@@ -21,8 +21,7 @@ module ProcessOut {
     "other-payment-methods-header": "অন্যান্য পেমেন্ট পদ্ধতি",
     "select-payment-method-label": "পেমেন্ট পদ্ধতি নির্বাচন করুন",
     "payment-success-message": "এই পেমেন্ট সম্পন্ন হয়েছে।",
-    "payment-info-message":
-      "আমরা আপনার পেমেন্ট প্রক্রিয়া করছি। আপনি এখন এই উইন্ডোটি বন্ধ করতে পারেন।",
+    "payment-info-message": "আমরা আপনার পেমেন্ট প্রক্রিয়া করছি। আপনি এখন এই উইন্ডোটি বন্ধ করতে পারেন।",
     "payment-pending-message": "আপনার পেমেন্ট মুলতুবি রয়েছে।",
     "payment-awaiting-confirmation-message":
       "অন্য ট্যাবে পেমেন্টটি সম্পন্ন করুন। এই পৃষ্ঠাটি স্বয়ংক্রিয়ভাবে আপডেট হবে।",

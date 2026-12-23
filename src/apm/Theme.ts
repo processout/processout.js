@@ -2,7 +2,7 @@ module ProcessOut {
   interface Palette {
     background: string
     surface: {
-      success: string,
+      success: string
       button: {
         primary: string
         secondary: string
@@ -19,31 +19,31 @@ module ProcessOut {
         }
       }
       input: {
-        default: string,
-        disabled: string,
+        default: string
+        disabled: string
         hover: {
-          default: string,
+          default: string
         }
       }
       toast: {
-        error: string,
+        error: string
       }
     }
     border: {
       input: {
-        default: string,
-        errored: string,
-        disabled: string,
+        default: string
+        errored: string
+        disabled: string
       }
       icon: {
-        tertiary: string,
-        disabled: string,
+        tertiary: string
+        disabled: string
       }
       checkbox: {
-        default: string,
+        default: string
       }
       toast: {
-        error: string,
+        error: string
       }
     }
     text: {
@@ -53,11 +53,11 @@ module ProcessOut {
       errored: string
       secondary: string
       toast: {
-        error: string,
+        error: string
       }
     }
     shadow: {
-      focus: string,
+      focus: string
       l2: string
     }
   }
@@ -80,8 +80,8 @@ module ProcessOut {
   }
 
   export class ThemeImpl implements Theme {
-    static _instance: Theme;
-    static _mode: 'light' | 'dark' = 'light';
+    static _instance: Theme
+    static _mode: "light" | "dark" = "light"
 
     private theme: ThemeOptions = {
       fontFamily: '"Work sans", Arial, sans-serif',
@@ -89,178 +89,178 @@ module ProcessOut {
         dark: {
           background: "#26292F",
           surface: {
-            success: '#28DE6B',
+            success: "#28DE6B",
             button: {
               primary: "#FFFFFF",
               secondary: "#555555",
               tertiary: "#464646",
-              success: '#BAD8B1',
-              danger: '#FF8888',
-              disabled: '#2E3137',
+              success: "#BAD8B1",
+              danger: "#FF8888",
+              disabled: "#2E3137",
               hover: {
-                primary: '#bfc3c7',
-                secondary: '#5b5b5b',
-                tertiary: '#555555',
-                success: '#1bd163',
-                danger: '#ff4e4f'
+                primary: "#bfc3c7",
+                secondary: "#5b5b5b",
+                tertiary: "#555555",
+                success: "#1bd163",
+                danger: "#ff4e4f",
               },
             },
             input: {
-              default: '#26292F',
-              disabled: '#2E3137',
+              default: "#26292F",
+              disabled: "#2E3137",
               hover: {
-                default: '#33353A',
+                default: "#33353A",
               },
             },
             toast: {
-              error: '#511511',
-            }
+              error: "#511511",
+            },
           },
           border: {
             input: {
-              default: '#484a50',
-              errored: '#FF8888',
-              disabled: '#2E3137',
+              default: "#484a50",
+              errored: "#FF8888",
+              disabled: "#2E3137",
             },
             icon: {
-              tertiary: '#707378',
-              disabled: '#585A5F',
+              tertiary: "#707378",
+              disabled: "#585A5F",
             },
             checkbox: {
-              default: '#56585C',
+              default: "#56585C",
             },
             toast: {
-              error: '#5E2724',
-            }
+              error: "#5E2724",
+            },
           },
           text: {
-            default: '#FFFFFF',
-            disabled: '#707378',
-            label: '#A7A9AF',
-            errored: '#FF7D6C',
-            secondary: '#C0C3C8',
+            default: "#FFFFFF",
+            disabled: "#707378",
+            label: "#A7A9AF",
+            errored: "#FF7D6C",
+            secondary: "#C0C3C8",
             toast: {
-              error: '#F5D9D9',
-            }
+              error: "#F5D9D9",
+            },
           },
           shadow: {
-            focus: '#63656b',
-            l2: '#353636',
-          }
+            focus: "#63656b",
+            l2: "#353636",
+          },
         },
         light: {
           background: "#FFFFFF",
           surface: {
-            success: '#0C7434',
+            success: "#0C7434",
             button: {
               primary: "#000000",
               secondary: "#f1f1f1",
               tertiary: "#FFFFFF",
-              success: '#16AC50',
-              danger: '#BE011B',
-              disabled: '#f3f3f3',
+              success: "#16AC50",
+              danger: "#BE011B",
+              disabled: "#f3f3f3",
               hover: {
-                primary: '#2E3137',
-                secondary: '#dfdfdf',
-                tertiary: '#eeeeee',
-                success: '#0e7434',
-                danger: '#870011',
+                primary: "#2E3137",
+                secondary: "#dfdfdf",
+                tertiary: "#eeeeee",
+                success: "#0e7434",
+                danger: "#870011",
               },
             },
             input: {
-              default: '#FFFFFF',
-              disabled: '#f1f1f1',
+              default: "#FFFFFF",
+              disabled: "#f1f1f1",
               hover: {
-                default: '#f5f5f5',
+                default: "#f5f5f5",
               },
             },
             toast: {
-              error: '#FDE3DE',
-            }
+              error: "#FDE3DE",
+            },
           },
           border: {
             input: {
-              default: '#e3e3e3',
-              errored: '#BE011B',
-              disabled: '#f1f1f1',
+              default: "#e3e3e3",
+              errored: "#BE011B",
+              disabled: "#f1f1f1",
             },
             icon: {
-              tertiary: '#8A8D93',
-              disabled: '#C0C3C8',
+              tertiary: "#8A8D93",
+              disabled: "#C0C3C8",
             },
             checkbox: {
-              default: '#C0C3C8',
+              default: "#C0C3C8",
             },
             toast: {
-              error: '#EFD7D2',
-            }
+              error: "#EFD7D2",
+            },
           },
           text: {
-            default: '#000000',
-            disabled: '#C0C3C8',
-            label: '#707378',
-            errored: '#BE011B',
-            secondary: '#585A5F',
+            default: "#000000",
+            disabled: "#C0C3C8",
+            label: "#707378",
+            errored: "#BE011B",
+            secondary: "#585A5F",
             toast: {
-              error: '#630407',
-            }
+              error: "#630407",
+            },
           },
           shadow: {
-            focus: '#b1b1b2',
-            l2: '#b1b1b2',
-          }
-        }
+            focus: "#b1b1b2",
+            l2: "#b1b1b2",
+          },
+        },
       },
     }
 
-    private static themeChangeCallbacks: Array<(mode: 'light' | 'dark') => void> = [];
+    private static themeChangeCallbacks: Array<(mode: "light" | "dark") => void> = []
 
     private constructor() {
       // Initialize mode based on current color scheme
-      ThemeImpl.updateMode();
-      
+      ThemeImpl.updateMode()
+
       // Set up listener for color scheme changes
-      ThemeImpl.setupColorSchemeListener();
+      ThemeImpl.setupColorSchemeListener()
     }
 
     public static get instance(): Theme {
       if (!ThemeImpl._instance) {
-        ThemeImpl._instance = new ThemeImpl();
+        ThemeImpl._instance = new ThemeImpl()
       }
-      return ThemeImpl._instance;
+      return ThemeImpl._instance
     }
 
-    public static get mode(): 'light' | 'dark' {
-      return this._mode;
+    public static get mode(): "light" | "dark" {
+      return this._mode
     }
 
     /**
      * Register a callback to be called when theme mode changes
      */
-    public static onThemeChange(callback: (mode: 'light' | 'dark') => void): () => void {
-      const index = ThemeImpl.themeChangeCallbacks.indexOf(callback);
-      
+    public static onThemeChange(callback: (mode: "light" | "dark") => void): () => void {
+      const index = ThemeImpl.themeChangeCallbacks.indexOf(callback)
+
       if (index === -1) {
-        this.themeChangeCallbacks.push(callback);
+        this.themeChangeCallbacks.push(callback)
       }
-      
+
       // Return cleanup function to remove the callback
       return () => {
-        const index = this.themeChangeCallbacks.indexOf(callback);
+        const index = this.themeChangeCallbacks.indexOf(callback)
         if (index > -1) {
-          this.themeChangeCallbacks.splice(index, 1);
+          this.themeChangeCallbacks.splice(index, 1)
         }
-      };
+      }
     }
 
     /**
      * Update the mode based on current color scheme
      */
     private static updateMode(): void {
-      const newMode = ThemeImpl.getCurrentColorScheme();
+      const newMode = ThemeImpl.getCurrentColorScheme()
       if (ThemeImpl._mode !== newMode) {
-        ThemeImpl._mode = newMode;
-        ThemeImpl.triggerModeChange();
+        ThemeImpl._mode = newMode
+        ThemeImpl.triggerModeChange()
       }
     }
 
@@ -268,21 +268,21 @@ module ProcessOut {
      * Set up listener for color scheme changes
      */
     private static setupColorSchemeListener(): void {
-      if (typeof window === 'undefined' || !window.matchMedia) {
-        return;
+      if (typeof window === "undefined" || !window.matchMedia) {
+        return
       }
 
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      
-      const handleChange = (e: MediaQueryListEvent) => {
-        ThemeImpl.updateMode();
-      };
+      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
 
-      if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
+      const handleChange = (e: MediaQueryListEvent) => {
+        ThemeImpl.updateMode()
+      }
+
+      if (mediaQuery && typeof mediaQuery.addEventListener === "function") {
         try {
-          mediaQuery.addEventListener('change', handleChange);
+          mediaQuery.addEventListener("change", handleChange)
         } catch (e) {
-          console.warn('Failed to add media query event listener:', e);
+          console.warn("Failed to add media query event listener:", e)
         }
       }
     }
@@ -294,131 +294,135 @@ module ProcessOut {
       // Call all registered callbacks
       ThemeImpl.themeChangeCallbacks.forEach(callback => {
         try {
-          callback(ThemeImpl._mode);
+          callback(ThemeImpl._mode)
         } catch (error) {
-          console.error('Error in theme change callback:', error);
+          console.error("Error in theme change callback:", error)
         }
-      });
+      })
     }
 
     public get<P extends Paths<ThemeOptions>>(path?: P): PathValue<ThemeOptions, P> {
-      return this.recursiveFind(path, this.theme);
+      return this.recursiveFind(path, this.theme)
     }
 
     /**
      * Get the current color scheme (light or dark)
      */
-    public static getCurrentColorScheme(): 'light' | 'dark' {
-      if (typeof window !== 'undefined' && window.matchMedia) {
-        const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    public static getCurrentColorScheme(): "light" | "dark" {
+      if (typeof window !== "undefined" && window.matchMedia) {
+        const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches
 
         if (isDark) {
-          return 'dark';
+          return "dark"
         }
       }
-      return 'light';
+      return "light"
     }
 
     /**
      * Get a color value based on the current color scheme
      */
     public static getColorForCurrentScheme(path: string): string {
-      const scheme = ThemeImpl.getCurrentColorScheme();
-      const fullPath = `palette.${scheme}.${path}` as any;
-      const value = ThemeImpl.instance.get(fullPath);
-      if (typeof value === 'string') {
-        return value;
+      const scheme = ThemeImpl.getCurrentColorScheme()
+      const fullPath = `palette.${scheme}.${path}` as any
+      const value = ThemeImpl.instance.get(fullPath)
+      if (typeof value === "string") {
+        return value
       } else {
-        return '#000000';
+        return "#000000"
       }
     }
 
     /**
      * Listen for color scheme changes and execute a callback
      */
-    public onColorSchemeChange(callback: (scheme: 'light' | 'dark') => void): () => void {
-      if (typeof window === 'undefined' || !window.matchMedia) {
-        return () => {}; // No-op cleanup function
+    public onColorSchemeChange(callback: (scheme: "light" | "dark") => void): () => void {
+      if (typeof window === "undefined" || !window.matchMedia) {
+        return () => {} // No-op cleanup function
       }
 
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-      
+      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
+
       const handleChange = (e: MediaQueryListEvent) => {
         if (e.matches) {
-          callback('dark');
+          callback("dark")
         } else {
-          callback('light');
-        }
-      };
-
-      if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
-        try {
-          mediaQuery.addEventListener('change', handleChange);
-        } catch (e) {
-          console.warn('Failed to add media query event listener:', e);
+          callback("light")
         }
       }
-      
+
+      if (mediaQuery && typeof mediaQuery.addEventListener === "function") {
+        try {
+          mediaQuery.addEventListener("change", handleChange)
+        } catch (e) {
+          console.warn("Failed to add media query event listener:", e)
+        }
+      }
+
       // Return cleanup function
       return () => {
-        if (mediaQuery && typeof mediaQuery.removeEventListener === 'function') {
+        if (mediaQuery && typeof mediaQuery.removeEventListener === "function") {
           try {
-            mediaQuery.removeEventListener('change', handleChange);
+            mediaQuery.removeEventListener("change", handleChange)
           } catch (e) {
-            console.warn('Failed to remove media query event listener:', e);
+            console.warn("Failed to remove media query event listener:", e)
           }
         }
-      };
+      }
     }
 
     /**
      * Manually set the theme mode
      */
-    public setMode(mode: 'light' | 'dark'): void {
+    public setMode(mode: "light" | "dark"): void {
       if (ThemeImpl._mode !== mode) {
-        ThemeImpl._mode = mode;
-        ThemeImpl.triggerModeChange();
+        ThemeImpl._mode = mode
+        ThemeImpl.triggerModeChange()
       }
     }
 
     public getTextColor<P extends Paths<ThemeOptions>>(path?: P): string {
       const color = this.get(path)
       if (!color) {
-        return '#FFFFFF'
+        return "#FFFFFF"
       }
 
       const hexColor = this.recursiveFind(path, this.theme)
       // 1. Remove the '#' if it's there
-      let sanitizedHex;
-      if (hexColor.startsWith('#')) {
-        sanitizedHex = hexColor.slice(1);
+      let sanitizedHex
+      if (hexColor.startsWith("#")) {
+        sanitizedHex = hexColor.slice(1)
       } else {
-        sanitizedHex = hexColor;
+        sanitizedHex = hexColor
       }
 
       // 2. Handle shorthand hex codes (e.g., "03F" -> "0033FF")
-      const fullHex = sanitizedHex.length === 3
-        ? sanitizedHex.split('').map(char => char + char).join('')
-        : sanitizedHex;
+      const fullHex =
+        sanitizedHex.length === 3
+          ? sanitizedHex
+              .split("")
+              .map(char => char + char)
+              .join("")
+          : sanitizedHex
 
       // 3. Parse the R, G, B values from the hex code
-      const r = parseInt(fullHex.substring(0, 2), 16);
-      const g = parseInt(fullHex.substring(2, 4), 16);
-      const b = parseInt(fullHex.substring(4, 6), 16);
+      const r = parseInt(fullHex.substring(0, 2), 16)
+      const g = parseInt(fullHex.substring(2, 4), 16)
+      const b = parseInt(fullHex.substring(4, 6), 16)
 
       // 4. Calculate the perceived brightness using the WCAG formula (Luminance)
       // This formula is weighted to account for human perception. We are more
       // sensitive to green than red, and more sensitive to red than blue.
       // Values range from 0 (black) to 255 (white).
-      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b);
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
 
       // 5. Decide on the text color based on a luminance threshold.
       // If the background is bright (luminance > 140), use black text.
       // If the background is dark (luminance <= 139), use white text.
       if (luminance > 140) {
-        return ThemeImpl.instance.get('palette.light.text.default');
+        return ThemeImpl.instance.get("palette.light.text.default")
       } else {
-        return ThemeImpl.instance.get('palette.dark.text.default');
+        return ThemeImpl.instance.get("palette.dark.text.default")
       }
     }
 
@@ -427,9 +431,9 @@ module ProcessOut {
     }
 
     private generateMarkdownSpacingRules(): string {
-      const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
-      const listTags = ['ul', 'ol']
-      
+      const headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"]
+      const listTags = ["ul", "ol"]
+
       // Generate heading-to-heading combinations
       const headingRules = []
       for (let i = 0; i < headingTags.length; i++) {
@@ -437,7 +441,7 @@ module ProcessOut {
           headingRules.push(`.markdown ${headingTags[i]} + ${headingTags[j]}`)
         }
       }
-      
+
       // Generate list-to-list combinations
       const listRules = []
       for (let i = 0; i < listTags.length; i++) {
@@ -445,7 +449,7 @@ module ProcessOut {
           listRules.push(`.markdown ${listTags[i]} + ${listTags[j]}`)
         }
       }
-      
+
       return css`
         /* Reset margins for all markdown elements */
         .markdown > * {
@@ -460,7 +464,7 @@ module ProcessOut {
 
         /* Same type elements: 16px spacing */
         /* Heading to heading */
-        ${headingRules.join(', \n')} {
+        ${headingRules.join(", \n")} {
           margin-top: 16px;
         }
 
@@ -470,18 +474,20 @@ module ProcessOut {
         }
 
         /* List to list */
-        ${listRules.join(', \n')} {
+        ${listRules.join(", \n")} {
           margin-top: 16px;
         }
       `()
     }
 
     public createStyles() {
-      const buttonVariants = Object.keys(ThemeImpl.instance.get("palette.light.surface.button")).reduce((acc, key) => {
-        const color = key as keyof ThemeOptions['palette']['light']['surface']['button']
+      const buttonVariants = Object.keys(
+        ThemeImpl.instance.get("palette.light.surface.button"),
+      ).reduce((acc, key) => {
+        const color = key as keyof ThemeOptions["palette"]["light"]["surface"]["button"]
 
-        if (color === 'hover' || color === 'disabled') {
-          return acc;
+        if (color === "hover" || color === "disabled") {
+          return acc
         }
 
         acc += css`
@@ -525,24 +531,26 @@ module ProcessOut {
             @media (prefers-color-scheme: dark) {
               background-color: ${ThemeImpl.instance.get(`palette.dark.surface.button.hover.${color}`)};
               color: ${(() => {
-                if (color === 'danger') {
-                  return ThemeImpl.instance.getTextColor('palette.light.text.default');
+                if (color === "danger") {
+                  return ThemeImpl.instance.getTextColor("palette.light.text.default")
                 } else {
-                  return ThemeImpl.instance.getTextColor(`palette.dark.surface.button.hover.${color}`);
+                  return ThemeImpl.instance.getTextColor(
+                    `palette.dark.surface.button.hover.${color}`,
+                  )
                 }
               })()};
             }
           }
         `()
 
-        return acc;
-      }, '')
+        return acc
+      }, "")
 
       return css`
         ${this.resetCss}
 
         .main {
-          font-family: ${ThemeImpl.instance.get('fontFamily')};
+          font-family: ${ThemeImpl.instance.get("fontFamily")};
           container: main / inline-size;
         }
 
@@ -552,11 +560,11 @@ module ProcessOut {
           width: 100%;
           min-height: 285px;
           padding: 32px 40px;
-          color: ${ThemeImpl.instance.get('palette.light.text.default')};
-          background-color: ${ThemeImpl.instance.get('palette.light.background')};
+          color: ${ThemeImpl.instance.get("palette.light.text.default")};
+          background-color: ${ThemeImpl.instance.get("palette.light.background")};
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.default')};
-            background-color: ${ThemeImpl.instance.get('palette.dark.background')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.default")};
+            background-color: ${ThemeImpl.instance.get("palette.dark.background")};
           }
         }
 
@@ -582,14 +590,14 @@ module ProcessOut {
         .loader {
           width: 30px;
           height: 30px;
-          border: 3px solid ${ThemeImpl.instance.get('palette.light.text.default')};
+          border: 3px solid ${ThemeImpl.instance.get("palette.light.text.default")};
           border-bottom-color: transparent !important;
           border-radius: 50%;
           display: inline-block;
           box-sizing: border-box;
           animation: rotation 1s linear infinite;
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
             border-bottom-color: transparent;
           })
         }
@@ -626,13 +634,13 @@ module ProcessOut {
           display: inline-block;
           width: 100%;
           padding-top: 75%;
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get('palette.light.text.label'))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get("palette.light.text.label"))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
           background-size: contain;
           background-repeat: no-repeat;
 
           transition: transform 0.2s ease-in-out;
           @media (prefers-color-scheme: dark) {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get('palette.dark.border.input.default'))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get("palette.dark.border.input.default"))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
           }
         }
         .chevron.up {
@@ -690,11 +698,11 @@ module ProcessOut {
         }
 
         .button:focus {
-          box-shadow: inset 0 0 0 1px ${ThemeImpl.instance.get('palette.light.background')};
-          border-color: ${ThemeImpl.instance.get('palette.light.shadow.l2')};;
+          box-shadow: inset 0 0 0 1px ${ThemeImpl.instance.get("palette.light.background")};
+          border-color: ${ThemeImpl.instance.get("palette.light.shadow.l2")};;
           @media (prefers-color-scheme: dark) {
-            box-shadow: inset 0 0 0 1px ${ThemeImpl.instance.get('palette.dark.background')};
-            border-color: ${ThemeImpl.instance.get('palette.light.shadow.l2')};
+            box-shadow: inset 0 0 0 1px ${ThemeImpl.instance.get("palette.dark.background")};
+            border-color: ${ThemeImpl.instance.get("palette.light.shadow.l2")};
           }
         }
 
@@ -702,14 +710,14 @@ module ProcessOut {
 
         .button.disabled, .button.disabled:hover {
           cursor: not-allowed;
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.button.disabled')};
-          color: ${ThemeImpl.instance.get('palette.light.text.disabled')};
-          border-color: ${ThemeImpl.instance.get('palette.light.surface.button.disabled')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.button.disabled")};
+          color: ${ThemeImpl.instance.get("palette.light.text.disabled")};
+          border-color: ${ThemeImpl.instance.get("palette.light.surface.button.disabled")};
 
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.button.disabled')};
-            color: ${ThemeImpl.instance.get('palette.dark.text.disabled')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.surface.button.disabled')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.button.disabled")};
+            color: ${ThemeImpl.instance.get("palette.dark.text.disabled")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.surface.button.disabled")};
           }
         }
 
@@ -764,20 +772,20 @@ module ProcessOut {
         .field {
           display: flex;
           width: 100%;
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.input.default')};
-          border: 2px solid ${ThemeImpl.instance.get('palette.light.border.input.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.input.default")};
+          border: 2px solid ${ThemeImpl.instance.get("palette.light.border.input.default")};
           border-radius: 6px;
           height: 52px;
           position: relative;
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.input.default')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.input.default")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.default")};
           }
         }
         .field.focused, .field:focus-within {
-          border-color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          border-color: ${ThemeImpl.instance.get("palette.light.text.default")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
 
@@ -790,10 +798,10 @@ module ProcessOut {
           font-size: 15px;
           line-height: 18px;
           transition: font-size 0.1s ease-in-out, line-height 0.1s ease-in-out, top 0.1s ease-in-out;
-          color: ${ThemeImpl.instance.get('palette.light.text.label')};
+          color: ${ThemeImpl.instance.get("palette.light.text.label")};
 
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.label')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.label")};
           }
         }
 
@@ -806,7 +814,7 @@ module ProcessOut {
           font-family: inherit;
           appearance: none;
           background-color: transparent;
-          color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          color: ${ThemeImpl.instance.get("palette.light.text.default")};
           border: none;
           outline: none;
           width: calc(100% + 4px);
@@ -815,45 +823,45 @@ module ProcessOut {
           line-height: 18px;
           padding: 18px 16px 16px;
           -webkit-background-clip: text;
-          -webkit-text-fill-color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          -webkit-text-fill-color: ${ThemeImpl.instance.get("palette.light.text.default")};
 
           position: absolute;
           top: -2px;
           left: -2px;
 
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.default')};
-            -webkit-text-fill-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.default")};
+            -webkit-text-fill-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
         .field.filled.has-label input {
           padding: 25px 16px 10px;
         }
         .field.disabled {
-          border-color: ${ThemeImpl.instance.get('palette.light.border.input.disabled')};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.input.disabled")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.disabled')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.disabled")};
           }
         }
         .field.disabled.filled {
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.input.disabled')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.input.disabled")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.input.disabled')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.input.disabled")};
           }
         }
         .field.disabled input {
           pointer-events: none;
         }
         .field.errored:not(.disabled) {
-          border-color: ${ThemeImpl.instance.get('palette.light.border.input.errored')};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.input.errored")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.errored')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.errored")};
           }
         }
         .field.errored:not(.disabled) .label {
-          color: ${ThemeImpl.instance.get('palette.light.text.errored')};
+          color: ${ThemeImpl.instance.get("palette.light.text.errored")};
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.errored')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.errored")};
           }
         }
 
@@ -868,9 +876,9 @@ module ProcessOut {
         }
 
         .open .select-chevrons .chevron {
-          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get('palette.light.text.default'))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get("palette.light.text.default"))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
           @media (prefers-color-scheme: dark) {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get('palette.dark.text.default'))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 6' fill='none'%3E%3Cpath d='M1 2L4 5L7 2' stroke='${encodeURIComponent(ThemeImpl.instance.get("palette.dark.text.default"))}' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
           }
         }
 
@@ -890,9 +898,9 @@ module ProcessOut {
           font-size: 15px;
           line-height: 18px;
           font-family: inherit;
-          color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          color: ${ThemeImpl.instance.get("palette.light.text.default")};
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
 
@@ -964,10 +972,10 @@ module ProcessOut {
           position: absolute;
           top: 11px;
           right: 14px;
-          border-left: 2px solid ${ThemeImpl.instance.get('palette.light.border.input.default')};;
+          border-left: 2px solid ${ThemeImpl.instance.get("palette.light.border.input.default")};;
 
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.default')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.default")};
           }
         }
         .phone .dialing-code.open {
@@ -976,14 +984,14 @@ module ProcessOut {
           height: 52px;
                   top: -2px;
         right: -2px;
-          border-left: 2px solid ${ThemeImpl.instance.get('palette.light.text.default')};
-          box-shadow: 0 0 0 3px ${ThemeImpl.instance.get('palette.light.shadow.focus')};
+          border-left: 2px solid ${ThemeImpl.instance.get("palette.light.text.default")};
+          box-shadow: 0 0 0 3px ${ThemeImpl.instance.get("palette.light.shadow.focus")};
           border-top-right-radius: 6px;
           border-bottom-right-radius: 6px;
 
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
-            box-shadow: 0 0 0 3px ${ThemeImpl.instance.get('palette.dark.shadow.focus')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
+            box-shadow: 0 0 0 3px ${ThemeImpl.instance.get("palette.dark.shadow.focus")};
           }
         }
 
@@ -993,11 +1001,11 @@ module ProcessOut {
           display: block;
           width: 8px;
           height: 2px;
-          background-color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.text.default")};
           position: absolute;
           left: -6px;
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
         .phone .dialing-code.open:before {
@@ -1043,16 +1051,16 @@ module ProcessOut {
         }
 
         .phone.errored:not(.disabled) .dialing-code.open {
-          border-color: ${ThemeImpl.instance.get('palette.light.text.errored')};
+          border-color: ${ThemeImpl.instance.get("palette.light.text.errored")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.text.errored')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.text.errored")};
           }
         }
         .phone.errored:not(.disabled) .dialing-code.open:before, .phone.errored:not(.disabled) .dialing-code.open:after {
-          background-color: ${ThemeImpl.instance.get('palette.light.text.errored')};
+          background-color: ${ThemeImpl.instance.get("palette.light.text.errored")};
 
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.text.errored')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.text.errored")};
           }
         }
 
@@ -1064,14 +1072,14 @@ module ProcessOut {
           font-weight: 500;
           font-size: 14px;
           line-height: 20px;
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.toast.error')};
-          border-color: ${ThemeImpl.instance.get('palette.light.border.toast.error')};
-          color: ${ThemeImpl.instance.get('palette.light.text.toast.error')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.toast.error")};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.toast.error")};
+          color: ${ThemeImpl.instance.get("palette.light.text.toast.error")};
 
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.toast.error')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.toast.error')};
-            color: ${ThemeImpl.instance.get('palette.dark.text.toast.error')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.toast.error")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.toast.error")};
+            color: ${ThemeImpl.instance.get("palette.dark.text.toast.error")};
           }
         }
 
@@ -1129,9 +1137,9 @@ module ProcessOut {
           justify-content: center;
           align-items: center;
           padding: 4px;
-          background-color: ${ThemeImpl.instance.get('palette.light.background')};
+          background-color: ${ThemeImpl.instance.get("palette.light.background")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.background')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.background")};
           }
         }
 
@@ -1164,9 +1172,9 @@ module ProcessOut {
           animation: dot-fade 1.5s ease-in-out infinite;
           animation-delay: var(--animation-delay, 0s);
           opacity: 0.3;
-          background-color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.text.default")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
 
@@ -1261,10 +1269,10 @@ module ProcessOut {
           font-size: 16px;
           line-height: 26px;
           text-decoration: underline;
-          color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          color: ${ThemeImpl.instance.get("palette.light.text.default")};
 
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
 
@@ -1295,11 +1303,11 @@ module ProcessOut {
           font-weight: 400;
           font-size: 16px;
           line-height: 26px;
-          color: ${ThemeImpl.instance.get('palette.light.text.secondary')};
-          border-color: ${ThemeImpl.instance.get('palette.light.border.input.default')};
+          color: ${ThemeImpl.instance.get("palette.light.text.secondary")};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.input.default")};
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.secondary')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.default')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.secondary")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.default")};
           }
         }
 
@@ -1328,9 +1336,9 @@ module ProcessOut {
           width: 7%;
           bottom: 24%;
           border-radius: 100px;
-          background-color: ${ThemeImpl.instance.get('palette.light.background')};
+          background-color: ${ThemeImpl.instance.get("palette.light.background")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.background')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.background")};
           }
         }
 
@@ -1366,17 +1374,17 @@ module ProcessOut {
 
         .status-tick.pending .tick  {
           border: 2px solid;
-          border-color: ${ThemeImpl.instance.get('palette.light.border.icon.tertiary')};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.icon.tertiary")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.icon.tertiary')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.icon.tertiary")};
           }
         }
 
         .status-tick.idle .tick {
           border: 2px solid;
-          border-color: ${ThemeImpl.instance.get('palette.light.border.icon.disabled')};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.icon.disabled")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.icon.disabled')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.icon.disabled")};
           }  
         }
         
@@ -1393,9 +1401,9 @@ module ProcessOut {
           z-index: 0;
           animation: grow 2s ease-in-out infinite;
           opacity: 0.20;
-          background-color: ${ThemeImpl.instance.get('palette.light.border.icon.tertiary')};
+          background-color: ${ThemeImpl.instance.get("palette.light.border.icon.tertiary")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.border.icon.tertiary')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.border.icon.tertiary")};
           }
         }
         .status-tick.pending:after {
@@ -1405,9 +1413,9 @@ module ProcessOut {
           height: 100%;
           border-radius: 200px;
           z-index: 0;
-          background-color: ${ThemeImpl.instance.get('palette.light.background')};
+          background-color: ${ThemeImpl.instance.get("palette.light.background")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.background')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.background")};
           }
         }
 
@@ -1431,9 +1439,9 @@ module ProcessOut {
         }
 
         .status-tick.completed .tick {
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.success')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.success")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.success')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.success")};
           }
         }
 
@@ -1444,9 +1452,9 @@ module ProcessOut {
           padding: 16px;
           border-radius: 6px;
           border: 2px solid;
-          border-color: ${ThemeImpl.instance.get('palette.light.border.input.default')};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.input.default")};
           @media (prefers-color-scheme: dark) {
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.input.default')};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.input.default")};
           }
         }
           
@@ -1463,9 +1471,9 @@ module ProcessOut {
           top: -12px;
           left: -10px;
           opacity: 0.5;
-          background-color: ${ThemeImpl.instance.get('palette.light.border.input.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.border.input.default")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.border.input.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.border.input.default")};
           }
         }
 
@@ -1491,9 +1499,9 @@ module ProcessOut {
           line-height: 14px;
           margin-bottom: 4px;
           text-align: left
-          color: ${ThemeImpl.instance.get('palette.light.text.label')};
+          color: ${ThemeImpl.instance.get("palette.light.text.label")};
           @media (prefers-color-scheme: dark) {
-            color: ${ThemeImpl.instance.get('palette.dark.text.label')};
+            color: ${ThemeImpl.instance.get("palette.dark.text.label")};
           }
         }
 
@@ -1524,9 +1532,9 @@ module ProcessOut {
         }
 
         .checkbox:hover {
-          background-color: ${ThemeImpl.instance.get('palette.light.surface.input.hover.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.surface.input.hover.default")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.surface.input.hover.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.surface.input.hover.default")};
           }
         }
 
@@ -1553,11 +1561,11 @@ module ProcessOut {
           border-radius: 4px;
           border: 1px solid;
           z-index: 3;
-          background-color: ${ThemeImpl.instance.get('palette.light.background')};
-          border-color: ${ThemeImpl.instance.get('palette.light.border.checkbox.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.background")};
+          border-color: ${ThemeImpl.instance.get("palette.light.border.checkbox.default")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.background')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.border.checkbox.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.background")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.border.checkbox.default")};
           }
         }
         .checkbox-input input + .checkbox-indicator .status-tick {
@@ -1565,11 +1573,11 @@ module ProcessOut {
         }
 
         .checkbox-input input:checked + .checkbox-indicator {
-          background-color: ${ThemeImpl.instance.get('palette.light.text.default')};
-          border-color: ${ThemeImpl.instance.get('palette.light.text.default')};
+          background-color: ${ThemeImpl.instance.get("palette.light.text.default")};
+          border-color: ${ThemeImpl.instance.get("palette.light.text.default")};
           @media (prefers-color-scheme: dark) {
-            background-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
-            border-color: ${ThemeImpl.instance.get('palette.dark.text.default')};
+            background-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
+            border-color: ${ThemeImpl.instance.get("palette.dark.text.default")};
           }
         }
 
@@ -1598,28 +1606,28 @@ module ProcessOut {
         return value
       }
 
-      const paths = path.split('.');
+      const paths = path.split(".")
       const key = paths.shift()
 
-      return this.recursiveFind(paths.join('.'), value[key])
+      return this.recursiveFind(paths.join("."), value[key])
     }
 
     private deepMerge(target: any, ...sources: any) {
-      if (!sources.length) return target;
-      const source = sources.shift();
+      if (!sources.length) return target
+      const source = sources.shift()
 
       if (isPlainObject(target) && isPlainObject(source)) {
         for (const key in source) {
           if (isPlainObject(source[key])) {
-            if (!target[key]) Object.assign(target, { [key]: {} });
-            this.deepMerge(target[key], source[key]);
+            if (!target[key]) Object.assign(target, { [key]: {} })
+            this.deepMerge(target[key], source[key])
           } else {
-            Object.assign(target, { [key]: source[key] || target[key] });
+            Object.assign(target, { [key]: source[key] || target[key] })
           }
         }
       }
 
-      return this.deepMerge(target, ...sources);
+      return this.deepMerge(target, ...sources)
     }
 
     private get resetCss() {

@@ -1,23 +1,37 @@
 module ProcessOut {
   const { div, label: labelEl, input } = elements
 
-  export interface InputProps extends Omit<Props<'input'>, 'oninput' | 'onblur' | 'name'> {
+  export interface InputProps extends Omit<Props<"input">, "oninput" | "onblur" | "name"> {
     name: string
-    label?: string;
-    errored?: boolean;
-    oninput?: FormFieldUpdate,
-    onblur?: FormFieldBlur,
+    label?: string
+    errored?: boolean
+    oninput?: FormFieldUpdate
+    onblur?: FormFieldBlur
   }
 
-  export const Input = ({ name, className, label, disabled, errored, value, id, type, oninput, onblur, ...props }: InputProps) => {
+  export const Input = ({
+    name,
+    className,
+    label,
+    disabled,
+    errored,
+    value,
+    id,
+    type,
+    oninput,
+    onblur,
+    ...props
+  }: InputProps) => {
     const classNames = [
       "field input",
-      disabled && !errored && 'disabled',
-      label && 'has-label',
-      (value && value.toString().length > 0) && 'filled',
-      errored && 'errored',
-      className
-    ].filter(Boolean).join(" ")
+      disabled && !errored && "disabled",
+      label && "has-label",
+      value && value.toString().length > 0 && "filled",
+      errored && "errored",
+      className,
+    ]
+      .filter(Boolean)
+      .join(" ")
 
     const el = input({
       type: type || "text",
@@ -26,7 +40,7 @@ module ProcessOut {
       disabled,
       value,
       id: id || name,
-      oninput: (e) => {
+      oninput: e => {
         const target = e.target as HTMLInputElement
         const value = target.value
 
@@ -44,14 +58,14 @@ module ProcessOut {
 
         oninput && oninput(name, value)
       },
-      onblur: (e) => {
+      onblur: e => {
         const target = e.target as HTMLInputElement
         const value = target.value
 
         target.parentElement.classList.remove("focused")
         onblur && onblur(name, value)
       },
-      onfocus: (e) => {
+      onfocus: e => {
         const target = e.target as HTMLInputElement
         target.parentElement.classList.add("focused")
       },
@@ -60,8 +74,11 @@ module ProcessOut {
 
     const children = [label && labelEl({ className: "label" }, label), el].filter(Boolean)
 
-    return div({
-      className: classNames,
-    }, ...children)
+    return div(
+      {
+        className: classNames,
+      },
+      ...children,
+    )
   }
 }

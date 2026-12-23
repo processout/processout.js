@@ -3,7 +3,9 @@ module ProcessOut {
 
   const renderElement = (
     data: APIElements<FormFieldResult>[number] & {
-      setState?: (setter: NextStepState | ((prevState: DeepReadonly<NextStepState>) => NextStepState)) => void
+      setState?: (
+        setter: NextStepState | ((prevState: DeepReadonly<NextStepState>) => NextStepState),
+      ) => void
       handleSubmit?: () => void
     },
     state: NextStepState,
@@ -26,22 +28,22 @@ module ProcessOut {
   // Generic grouping function that can be reused anywhere
   export const createGroupedElements = <T>(
     items: T[],
-    getGroup: (item: T) => { type: string, className?: string } | null,
+    getGroup: (item: T) => { type: string; className?: string } | null,
     renderItem: (item: T) => VNode,
   ): VNode[] => {
     const result: VNode[] = []
     let currentGroup: VNode[] = []
     let inGroup = false
-    let currentGroupInfo: { type: string, className?: string } | null = null
-    const containerClassName = 'group'
+    let currentGroupInfo: { type: string; className?: string } | null = null
+    const containerClassName = "group"
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i]
       const nextItem = items[i + 1]
-      
-      const groupInfo = getGroup(item);
-      const groupType = groupInfo && groupInfo.type;
-      
+
+      const groupInfo = getGroup(item)
+      const groupType = groupInfo && groupInfo.type
+
       let nextGroup = null
       let nextGroupType = null
 
@@ -52,12 +54,14 @@ module ProcessOut {
       if (nextGroup) {
         nextGroupType = nextGroup.type
       }
- 
+
       const renderedElement = renderItem(item)
 
       if (!groupType) {
         if (inGroup) {
-          const className = [containerClassName, currentGroupInfo.className].filter(Boolean).join(' ')
+          const className = [containerClassName, currentGroupInfo.className]
+            .filter(Boolean)
+            .join(" ")
           result.push(div({ className }, ...currentGroup))
           currentGroup = []
           inGroup = false
@@ -68,12 +72,12 @@ module ProcessOut {
         continue
       }
 
-      if (!inGroup || currentGroupInfo && currentGroupInfo.type !== groupType) {
+      if (!inGroup || (currentGroupInfo && currentGroupInfo.type !== groupType)) {
         // Close any existing group if we're starting a different group type
         if (inGroup) {
           result.push(div({ className: containerClassName }, ...currentGroup))
         }
-        
+
         // Start new group
         inGroup = true
         currentGroupInfo = groupInfo
@@ -85,7 +89,7 @@ module ProcessOut {
 
       // Close group if next element is different type or shouldn't be grouped
       if (nextGroupType !== groupType) {
-        const className = [containerClassName, currentGroupInfo.className].filter(Boolean).join(' ')
+        const className = [containerClassName, currentGroupInfo.className].filter(Boolean).join(" ")
         result.push(div({ className }, ...currentGroup))
         currentGroup = []
         inGroup = false
@@ -95,7 +99,7 @@ module ProcessOut {
 
     // Close any remaining group
     if (inGroup && currentGroup.length > 0) {
-      const className = [containerClassName, currentGroupInfo.className].filter(Boolean).join(' ')
+      const className = [containerClassName, currentGroupInfo.className].filter(Boolean).join(" ")
       result.push(div({ className }, ...currentGroup))
     }
 
@@ -104,37 +108,42 @@ module ProcessOut {
 
   const getGroupInfo = (
     element: APIElements<FormFieldResult>[number],
-  ): { type: string, className?: string } | null => {
-    if (element.type === 'instruction' && 
-        element.instruction.type === 'message' && 
-        element.instruction.label) {
+  ): { type: string; className?: string } | null => {
+    if (
+      element.type === "instruction" &&
+      element.instruction.type === "message" &&
+      element.instruction.label
+    ) {
       return {
-        type: 'copy',
+        type: "copy",
       }
     }
 
     return null
   }
 
-  export const renderElements = (elements: APIElements<FormFieldResult>, options?: {
-    state?: NextStepState,
-    setState?: (setter: NextStepState | ((prevState: DeepReadonly<NextStepState>) => NextStepState)) => void
-    handleSubmit?: () => void
-  }): VNode[] => {
+  export const renderElements = (
+    elements: APIElements<FormFieldResult>,
+    options?: {
+      state?: NextStepState
+      setState?: (
+        setter: NextStepState | ((prevState: DeepReadonly<NextStepState>) => NextStepState),
+      ) => void
+      handleSubmit?: () => void
+    },
+  ): VNode[] => {
     if (!elements || !Array.isArray(elements)) {
       return []
     }
-    
-    return createGroupedElements(
-      elements,
-      getGroupInfo,
-      (element) => renderElement(
+
+    return createGroupedElements(elements, getGroupInfo, element =>
+      renderElement(
         {
           ...element,
-          setState: options && options.setState || (() => {}),
-          handleSubmit: options && options.handleSubmit || (() => {}),
+          setState: (options && options.setState) || (() => {}),
+          handleSubmit: (options && options.handleSubmit) || (() => {}),
         },
-        options && options.state || { loading: false }
+        (options && options.state) || { loading: false },
       ),
     )
   }

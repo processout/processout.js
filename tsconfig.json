@@ -1,10 +1,8 @@
 {
   "compilerOptions": {
     "target": "es5",
-    "lib": ["dom", "es2015"],
+    "noEmit": true,
+    "lib": ["dom", "es2015"]
   },
-  "include": [
-    "src/polyfills/string-includes.polyfill.js",
-    "src/**/*.ts"
-  ]
+  "include": ["src/polyfills/string-includes.polyfill.js", "src/**/*.ts"]
 }

@@ -10,16 +10,18 @@ module ProcessOut {
   }
 
   export const Checkbox = ({ label, name, checked, onchange, onblur }: CheckboxProps) => {
-    return labelEl({ className: 'checkbox', for: name },
-      div({ className: 'checkbox-input' },
-        input({ 
-            type: 'checkbox', 
-            name,
-            id: name,
+    return labelEl(
+      { className: "checkbox", for: name },
+      div(
+        { className: "checkbox-input" },
+        input({
+          type: "checkbox",
+          name,
+          id: name,
         }),
-        div({ className: 'checkbox-indicator' }, Tick())
+        div({ className: "checkbox-indicator" }, Tick()),
       ),
-      div({ className: 'checkbox-label' }, label)
+      div({ className: "checkbox-label" }, label),
     )
   }
 }
