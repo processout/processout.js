@@ -23,8 +23,7 @@ module ProcessOut {
     "payment-success-message": "การชำระเงินเสร็จสมบูรณ์แล้ว",
     "payment-info-message": "เรากำลังดำเนินการชำระเงินของคุณ คุณสามารถปิดหน้าต่างนี้ได้",
     "payment-pending-message": "การชำระเงินของคุณอยู่ระหว่างรอดำเนินการ",
-    "payment-awaiting-confirmation-message":
-      "ชำระเงินให้เสร็จสิ้นในแท็บอื่น หน้านี้จะอัปเดตโดยอัตโนมัติ",
+    "payment-awaiting-confirmation-message": "ชำระเงินให้เสร็จสิ้นในแท็บอื่น หน้านี้จะอัปเดตโดยอัตโนมัติ",
     "payment-awaiting-confirmation-cancel-button": "ยกเลิก",
     "payment-error-generic-message": "เราไม่สามารถดำเนินการชำระเงินของคุณได้",
     "verification-success-message": "การยืนยันเสร็จสมบูรณ์แล้ว",
@@ -41,8 +40,7 @@ module ProcessOut {
     "payments-manager-header": "จัดการวิธีการชำระเงินที่บันทึกไว้",
     "payments-manager-close-button": "ปิด",
     "no-saved-payment-methods-header": "ไม่มีวิธีการชำระเงินที่บันทึกไว้",
-    "no-saved-payment-methods-message":
-      "เมื่อคุณบันทึกวิธีการชำระเงินในครั้งถัดไป วิธีการนั้นจะแสดงที่นี่",
+    "no-saved-payment-methods-message": "เมื่อคุณบันทึกวิธีการชำระเงินในครั้งถัดไป วิธีการนั้นจะแสดงที่นี่",
     "card-number-label": "หมายเลขบัตร",
     "expiry-date-label": "วันหมดอายุ",
     "cvc-label": "รหัสความปลอดภัย",

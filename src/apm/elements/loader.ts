@@ -1,7 +1,5 @@
 module ProcessOut {
-  const { div } = elements;
+  const { div } = elements
 
-  export const Loader = () => (
-    div({ className: "loader" })
-  )
+  export const Loader = () => div({ className: "loader" })
 }

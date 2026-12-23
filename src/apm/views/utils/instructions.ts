@@ -1,7 +1,7 @@
 module ProcessOut {
   const { div } = elements
 
-  export const Instruction = ({ instruction }: Omit<InstructionData, 'type'>) => {
+  export const Instruction = ({ instruction }: Omit<InstructionData, "type">) => {
     switch (instruction.type) {
       case "message": {
         if (instruction.label) {

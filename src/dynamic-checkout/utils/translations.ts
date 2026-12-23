@@ -40,7 +40,7 @@ module ProcessOut {
 
     // Legacy or regional tags that should resolve to one of the locales above.
     static localeAliases = {
-      "in": "id",
+      in: "id",
       iw: "he",
       zh: "zh-cn",
       "zh-hans": "zh-cn",

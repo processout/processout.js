@@ -108,10 +108,7 @@ module ProcessOut {
       button.disabled = true
       button.style.height = `${currentHeight}px`
       HTMLElements.replaceChildren(button, [])
-      button.setAttribute(
-        "aria-label",
-        Translations.getText("processing-payment-label", locale),
-      )
+      button.setAttribute("aria-label", Translations.getText("processing-payment-label", locale))
 
       const spinner = HTMLElements.createElement({
         tagName: "span",

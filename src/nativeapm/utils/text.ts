@@ -104,8 +104,7 @@ module ProcessOut {
       submitButtonText: "支払う",
       paymentSuccessMessage: "成功！\nお支払いが承認されました。",
       genericError: "エラーが発生しました。もう一度お試しください。",
-      paymentTimeout:
-        "銀行アプリで支払いが時間内に確認されませんでした。もう一度お試しください。",
+      paymentTimeout: "銀行アプリで支払いが時間内に確認されませんでした。もう一度お試しください。",
     },
     ko: {
       invalidCode: "코드가 유효하지 않습니다.",
@@ -121,8 +120,7 @@ module ProcessOut {
       submitButtonText: "결제",
       paymentSuccessMessage: "성공!\n결제가 승인되었습니다.",
       genericError: "문제가 발생했습니다. 다시 시도해 주세요.",
-      paymentTimeout:
-        "은행 앱에서 결제가 시간 내에 확인되지 않았습니다. 다시 시도해 주세요.",
+      paymentTimeout: "은행 앱에서 결제가 시간 내에 확인되지 않았습니다. 다시 시도해 주세요.",
     },
     de: {
       invalidCode: "Der Code ist ungültig.",
@@ -155,8 +153,7 @@ module ProcessOut {
       submitButtonText: "Paga",
       paymentSuccessMessage: "Successo!\nPagamento approvato.",
       genericError: "Qualcosa è andato storto, riprova.",
-      paymentTimeout:
-        "Il pagamento non è stato confermato in tempo nell'app bancaria. Riprova.",
+      paymentTimeout: "Il pagamento non è stato confermato in tempo nell'app bancaria. Riprova.",
     },
   }
   /**

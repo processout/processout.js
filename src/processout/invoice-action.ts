@@ -9,37 +9,37 @@ module ProcessOut {
      * Invoice ID.
      * @var {string}
      */
-    invoiceId: string;
+    invoiceId: string
     /**
      * Gateway Configuration to be used for the invoice action.
      * @var {string}
      */
-    gatewayConf: InvoiceGatewayConfigurationProps;
+    gatewayConf: InvoiceGatewayConfigurationProps
     /**
      * Customer Token ID - the ID of the customer token ID to use for the invoice action, if any.
      * @var {string|undefined}
      */
-    customerTokenId?: string;
+    customerTokenId?: string
     /**
      * Additional data - any additional data that should be passed to the gateway.
      * @var {Object.<string, string>}
      */
-    additionalData?: any;
+    additionalData?: any
     /**
      * Tokenized callback - a function that will be called with the tokenized object created during the invoice action handling.
      * @var {TokenCallback}
      */
-    tokenized: TokenCallback;
+    tokenized: TokenCallback
     /**
      * Token error callback - a function that will be called if an error occurs while tokenizing the payment method.
      * @var {TokenErrorCallback}
      */
-    tokenError: TokenErrorCallback;
+    tokenError: TokenErrorCallback
     /**
      * Iframe override - an object containing the iframe override configuration.
      * @var {IframeOverride}
      */
-    iframeOverride?: IframeOverride;
+    iframeOverride?: IframeOverride
   }
 
   export type InvoiceGatewayConfigurationProps = {
@@ -47,17 +47,17 @@ module ProcessOut {
      * Gateway configuration ID.
      * @var {string}
      */
-    id: string;
+    id: string
     /**
      * Gateway name.
      * @var {string|undefined}
      */
-    gatewayName?: string;
+    gatewayName?: string
     /**
      * Gateway logo URL.
      * @var {string|undefined}
      */
-    gatewayLogoUrl?: string;
+    gatewayLogoUrl?: string
   }
 
   export type InvoiceActionUrlProps = {
@@ -65,52 +65,53 @@ module ProcessOut {
      * Invoice ID.
      * @var {string}
      */
-    invoiceId: string;
+    invoiceId: string
 
     /**
      * ID of the gateway configuration to be used.
      * @var {string}
      */
-    gatewayConfigurationId: string;
+    gatewayConfigurationId: string
 
     /**
      * Additional data - any additional data that should be passed to the gateway.
      * @var {Object.<string, string>}
      */
-    additionalData: any;
+    additionalData: any
 
     /**
      * Customer Token ID - the ID of the customer token ID to use for the invoice action, if any.
      * @var {string}
      */
-    customerTokenId?: string;
+    customerTokenId?: string
   }
 
   /**
    * Map gatewayConf parameter to a valid {@link InvoiceGatewayConfigurationProps} instance.
    * @param {any|string} gatewayConf
    */
-  export function mapInvoiceGatewayConfigurationProps(gatewayConf?: any): InvoiceGatewayConfigurationProps {
+  export function mapInvoiceGatewayConfigurationProps(
+    gatewayConf?: any,
+  ): InvoiceGatewayConfigurationProps {
     if (!gatewayConf) {
-      return null;
+      return null
     }
 
-    var gatewayConfigurationId: string = gatewayConf && gatewayConf.id
-      ? gatewayConf.id
-      : gatewayConf;
+    var gatewayConfigurationId: string =
+      gatewayConf && gatewayConf.id ? gatewayConf.id : gatewayConf
 
     if (!gatewayConf.gateway) {
       return {
-        id: gatewayConfigurationId
-      };
+        id: gatewayConfigurationId,
+      }
     }
 
-    var gateway = gatewayConf.gateway;
+    var gateway = gatewayConf.gateway
 
     return {
       id: gatewayConfigurationId,
       gatewayName: gateway.name,
-      gatewayLogoUrl: gateway.logo_url
+      gatewayLogoUrl: gateway.logo_url,
     }
   }
 
@@ -126,24 +127,26 @@ module ProcessOut {
       additionalData: props.additionalData,
       tokenized: props.tokenized,
       tokenError: props.tokenError,
-      iframeOverride: props.iframeOverride
-    };
+      iframeOverride: props.iframeOverride,
+    }
   }
 
-  function sanitizeGatewayConfigurationProps(props: InvoiceGatewayConfigurationProps): InvoiceGatewayConfigurationProps {
+  function sanitizeGatewayConfigurationProps(
+    props: InvoiceGatewayConfigurationProps,
+  ): InvoiceGatewayConfigurationProps {
     if (!props) {
-      return {id: null}
+      return { id: null }
     }
-    return props;
+    return props
   }
 
   /**
    * Token callback for the invoice action.
    */
-  export type TokenCallback = (token: string) => void;
+  export type TokenCallback = (token: string) => void
 
   /**
    * Token error callback for the invoice action.
    */
-  export type TokenErrorCallback = (err: Exception) => void;
+  export type TokenErrorCallback = (err: Exception) => void
 }

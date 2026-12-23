@@ -9,9 +9,7 @@ module ProcessOut {
       }
     `
     render() {
-      return page({ className: "loading-page" },
-        Loader(),
-      )
+      return page({ className: "loading-page" }, Loader())
     }
   }
 }

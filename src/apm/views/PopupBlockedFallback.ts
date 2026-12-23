@@ -20,13 +20,13 @@ module ProcessOut {
     private showingCancelConfirm = false
 
     private onCancelClick() {
-      ContextImpl.context.events.emit('request-cancel')
+      ContextImpl.context.events.emit("request-cancel")
       this.showingCancelConfirm = true
       this.forceUpdate()
     }
 
     private onCancelConfirm() {
-      ContextImpl.context.events.emit('payment-cancelled')
+      ContextImpl.context.events.emit("payment-cancelled")
     }
 
     private onCancelBack() {
@@ -36,40 +36,46 @@ module ProcessOut {
 
     render() {
       if (this.showingCancelConfirm) {
-        return (
-          Main({
+        return Main(
+          {
             config: this.props.config,
             hideAmount: true,
             buttons: [
-              Button({ onclick: this.onCancelBack.bind(this) }, 'Back to payment'),
-              Button({ onclick: this.onCancelConfirm.bind(this), variant: 'secondary' }, 'Cancel payment'),
-            ]
+              Button({ onclick: this.onCancelBack.bind(this) }, "Back to payment"),
+              Button(
+                { onclick: this.onCancelConfirm.bind(this), variant: "secondary" },
+                "Cancel payment",
+              ),
+            ],
           },
-            div({ className: 'cancel-request' },
-              div({ className: 'cancel-request-message' }, 'Are you sure you want to cancel the payment?')
+          div(
+            { className: "cancel-request" },
+            div(
+              { className: "cancel-request-message" },
+              "Are you sure you want to cancel the payment?",
             ),
-          )
+          ),
         )
       }
 
       const redirectLabel = `Pay ${formatCurrency(this.props.config.invoice.amount, this.props.config.invoice.currency)}`
-      return (
-        Main({
+      return Main(
+        {
           config: this.props.config,
-          className: 'redirect-page',
+          className: "redirect-page",
           hideAmount: true,
           buttons: [
             Button({ onclick: this.props.onRetry }, redirectLabel),
             ContextImpl.context.confirmation.allowCancelation
-              ? Button({ onclick: this.onCancelClick.bind(this), variant: 'secondary' }, 'Cancel')
-              : null
-          ]
+              ? Button({ onclick: this.onCancelClick.bind(this), variant: "secondary" }, "Cancel")
+              : null,
+          ],
         },
-          div({ className: 'heading-container' },
-            Header('Continue to payment'),
-            SubHeader('Click the button below to complete your payment'),
-          )
-        )
+        div(
+          { className: "heading-container" },
+          Header("Continue to payment"),
+          SubHeader("Click the button below to complete your payment"),
+        ),
       )
     }
   }

@@ -228,8 +228,9 @@ module ProcessOut {
      * This function creates the submit button of the form
      */
     private createSubmitButton() {
-      const buttonText = this.payButtonText
-        || `${TextUtils.getText("submitButtonText")} ${this.formData.invoice.amount} ${this.formData.invoice.currency_code}`
+      const buttonText =
+        this.payButtonText ||
+        `${TextUtils.getText("submitButtonText")} ${this.formData.invoice.amount} ${this.formData.invoice.currency_code}`
 
       return new NativeApmButton(buttonText, this.theme)
     }

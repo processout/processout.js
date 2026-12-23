@@ -192,10 +192,8 @@ module ProcessOut {
 
             if (error.code === "customer.canceled") {
               this.resetContainerHtml().appendChild(
-                new DynamicCheckoutPaymentCancelledView(
-                  this.processOutInstance,
-                  this.paymentConfig,
-                ).element,
+                new DynamicCheckoutPaymentCancelledView(this.processOutInstance, this.paymentConfig)
+                  .element,
               )
 
               DynamicCheckoutEventsUtils.dispatchPaymentCancelledEvent({

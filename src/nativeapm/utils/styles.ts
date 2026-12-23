@@ -9,9 +9,9 @@ module ProcessOut {
    */
   export class StylesUtils {
     static styleElement(node: HTMLElement, styles: Record<string, string>) {
-      return Object.keys(styles).forEach((style) => {
-        node.style[style] = styles[style];
-      });
+      return Object.keys(styles).forEach(style => {
+        node.style[style] = styles[style]
+      })
     }
   }
 }

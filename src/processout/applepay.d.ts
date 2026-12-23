@@ -1,24 +1,24 @@
 interface ApplePayPaymentRequest {
   total: {
-    label: string;
-    amount: string;
-  };
-  countryCode: string;
-  currencyCode: string;
-  supportedNetworks: string[];
-  merchantCapabilities: string[];
-  billingContact?: any;
-  shippingContact?: any;
-  shippingMethods?: any;
-  shippingType?: any;
-  requiredBillingContactFields?: any;
-  requiredShippingContactFields?: any;
-  merchantCertificateId?: string;
-  merchantApplePayCertificateId?: string;
-  applePaySessionVersion?: number;
+    label: string
+    amount: string
+  }
+  countryCode: string
+  currencyCode: string
+  supportedNetworks: string[]
+  merchantCapabilities: string[]
+  billingContact?: any
+  shippingContact?: any
+  shippingMethods?: any
+  shippingType?: any
+  requiredBillingContactFields?: any
+  requiredShippingContactFields?: any
+  merchantCertificateId?: string
+  merchantApplePayCertificateId?: string
+  applePaySessionVersion?: number
 }
 interface ApplePayCheckAvailabilityRequest {
-  merchantApplePayCertificateId?: string;
+  merchantApplePayCertificateId?: string
 }
 declare enum ApplePayStatusCodes {
   // The requested action succeeded.
@@ -39,35 +39,35 @@ declare enum ApplePayStatusCodes {
   STATUS_PIN_LOCKOUT,
 }
 interface ApplePayPayload {
-  merchantIdentifier: string;
-  domainName: string;
-  displayName: string;
+  merchantIdentifier: string
+  domainName: string
+  displayName: string
 }
 declare class ApplePaySession {
-  constructor(version: number, request: ApplePayPaymentRequest);
-  static canMakePayments(): boolean;
-  static canMakePaymentsWithActiveCard(merchantIdentifier: string): boolean;
-  static supportsVersion(version: number): boolean;
-  completeMerchantValidation(merchantSession: any): void;
-  abort(): void;
-  begin(): void;
-  completePayment(status: ApplePayStatusCodes): void;
-  completePaymentMethodSelection(newTotal: any, newLineItems: any): void;
+  constructor(version: number, request: ApplePayPaymentRequest)
+  static canMakePayments(): boolean
+  static canMakePaymentsWithActiveCard(merchantIdentifier: string): boolean
+  static supportsVersion(version: number): boolean
+  completeMerchantValidation(merchantSession: any): void
+  abort(): void
+  begin(): void
+  completePayment(status: ApplePayStatusCodes): void
+  completePaymentMethodSelection(newTotal: any, newLineItems: any): void
   completeShippingContactSelection(
     status: ApplePayStatusCodes,
     newShippingMethods: any,
     newTotal: any,
-    newLineItems: any
-  ): void;
+    newLineItems: any,
+  ): void
   completeShippingMethodSelection(
     status: ApplePayStatusCodes,
     newTotal: any,
-    newLineItems: any
-  ): void;
-  onvalidatemerchant: (event: any) => void;
-  onpaymentauthorized: (event: any) => void;
-  oncancel: (event: any) => void;
-  onpaymentmethodselected: (event: any) => void;
-  onshippingcontactselected: (event: any) => void;
-  onshippingmethodselected: (event: any) => void;
+    newLineItems: any,
+  ): void
+  onvalidatemerchant: (event: any) => void
+  onpaymentauthorized: (event: any) => void
+  oncancel: (event: any) => void
+  onpaymentmethodselected: (event: any) => void
+  onshippingcontactselected: (event: any) => void
+  onshippingmethodselected: (event: any) => void
 }

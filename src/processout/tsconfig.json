@@ -15,7 +15,7 @@
     "../polyfills/object.assign.polyfill.min.js",
     "../polyfills/remove.polyfill.js",
     "../apm/**/*.ts",
-    "*.ts",
+    "*.ts"
   ],
   "exclude": ["../../node_modules"]
 }
