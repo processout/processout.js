@@ -5,7 +5,7 @@ You can also find ProcessOut.js specific documentation for [Card tokenization se
 
 ## Prerequisites
 
-- Node.js (v18.17.1)
+- Node.js 23.7.0 (pinned in `.nvmrc` to match the checkout-cdn build that produces the production bundle; Node 22 or newer works for development)
 - Yarn (v1.22.22)
 
 ## Installation

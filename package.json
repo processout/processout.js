@@ -2,6 +2,10 @@
   "name": "processout.js",
   "version": "1.9.26",
   "description": "ProcessOut.js is a JavaScript library for ProcessOut's payment processing API.",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "yarn@1.22.22",
   "scripts": {
     "build:processout": "tsc -p src/processout && uglifyjs --compress --keep-fnames --ie8 dist/processout.js -o dist/processout.js",
     "build:modal": "tsc -p src/modal && uglifyjs --compress --keep-fnames --ie8 dist/modal.js -o dist/modal.js",
