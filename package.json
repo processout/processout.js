@@ -1,6 +1,6 @@
 {
   "name": "processout.js",
-  "version": "1.9.26",
+  "version": "1.9.27",
   "description": "ProcessOut.js is a JavaScript library for ProcessOut's payment processing API.",
   "engines": {
     "node": ">=22"
